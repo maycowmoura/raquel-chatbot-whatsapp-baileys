@@ -37,7 +37,7 @@ fi
 
 # 4. Clona ou atualiza o repositório do GitHub
 echo -e "\n${AMARELO}[3/6] Configurando o código do projeto...${NC}"
-REPO_URL="https://github.com"
+REPO_URL="https://github.com/maycowmoura/raquel-chatbot-whatsapp-baileys.git"
 PASTA_PROJETO="$HOME/bot-baileys"
 
 # Se você passar o link do repo como argumento ao rodar o script, ele usa o link passado
