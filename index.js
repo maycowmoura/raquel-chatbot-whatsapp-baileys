@@ -1,105 +1,127 @@
-const {
-    default: makeWASocket,
-    useMultiFileAuthState,
-    DisconnectReason,
-    fetchLatestWaWebVersion,
-    Browsers
-} = require('baileys');
-const pino = require('pino');
-const qrcode = require('qrcode-terminal');
-const deleteCache = true
+// =============================================================================
+// index.js — Ponto de entrada do bot
+// =============================================================================
+// Este arquivo NÃO conhece nenhuma biblioteca de WhatsApp. Tudo passa pela
+// API padronizada do conector.js. Para trocar Baileys <-> whatsapp-web.js
+// basta alterar UMA linha em conector.js.
+// =============================================================================
+const api = require('./conector.js');
+const readline = require('readline');
 
-if(deleteCache) delete require.cache[require.resolve('./agenda.js')];
+const deleteCache = true;
+
+if (deleteCache) delete require.cache[require.resolve('./agenda.js')];
 const agenda = require('./agenda.js');
 
-let sockAtual = null;
+let currentConnection = null;
+let lastRetry = Date.now();
 
-async function iniciarBot() {
-    console.log('🔄 Carregando sessão local...');
-    const { state, saveCreds } = await useMultiFileAuthState('auth_info');
-
-    console.log('🌐 Buscando versão mais recente do WhatsApp Web...');
-    const { version } = await fetchLatestWaWebVersion();
-    console.log(`📡 Usando versão WA Web: ${version.join('.')}`);
-
-    const sock = makeWASocket({
-        version,
-        auth: state,
-        logger: pino({ level: 'silent' }),
-        browser: Browsers.ubuntu('Chrome'),
-        markOnlineOnConnect: false,
-        connectTimeoutMs: 60000,
-        keepAliveIntervalMs: 30000,
-        syncFullHistory: true
+// Pergunta o número no terminal pra gerar o código de pareamento (DDI 55 fixo)
+function askForPhoneNumber() {
+    const readlineInterface = readline.createInterface({ input: process.stdin, output: process.stdout });
+    return new Promise(resolve => {
+        readlineInterface.question('📱 Pareamento sem QR Code. Digite o número (apenas DDD + número): ', response => {
+            readlineInterface.close();
+            const digits = response.replace(/\D/g, '');
+            if (digits.length < 8) {
+                console.error('❌ Número inválido. Use apenas DDD + número (ex: 11999999999).');
+                process.exit(1);
+            }
+            resolve(`55${digits}`);
+        });
     });
+}
 
-    sockAtual = sock;
-
-    sock.ev.on('creds.update', saveCreds);
-
-    sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
-        if (qr) {
-            console.log('\n📱 Escaneie o QR Code abaixo:');
-            qrcode.generate(qr, { small: true });
-        }
-
-        if (connection === 'connecting') {
-            console.log('⏳ Conectando aos servidores do WhatsApp...');
-        } else if (connection === 'close') {
-            const statusCode = lastDisconnect?.error?.output?.statusCode;
-            const motivo = lastDisconnect?.error?.message || 'Desconhecido';
-            const deveReconectar = statusCode !== DisconnectReason.loggedOut;
-
-            console.log(`⚠️ Conexão fechada (Código: ${statusCode} | Motivo: ${motivo}). Reconectando: ${deveReconectar}`);
-            if (deveReconectar) setTimeout(iniciarBot, 5000);
-        } else if (connection === 'open') {
-            console.log('✅ Bot Baileys conectado e pronto!');
-        }
-    });
-
-    // Delega eventos de contatos e histórico para agenda.js
-    sock.ev.on('messaging-history.set', agenda.processarHistorico);
-    sock.ev.on('contacts.upsert', (c) => {
-        if (agenda.atualizarListaContatos(c)) {
-            console.log(`📒 Agenda atualizada (${Object.keys(agenda.agendaContatos).length} contatos).`);
-        }
-    });
-    sock.ev.on('contacts.update', (u) => {
-        if (agenda.atualizarListaContatos(u)) {
-            console.log('📒 Contato editado salvo na agenda.');
-        }
-    });
-
-    // Delega mensagens para comandos.js e humanizar.js com hot-reload
-    sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        if (type !== 'notify') return;
-
-        let processarMensagem;
-        try {
-            if(deleteCache) delete require.cache[require.resolve('./humanizar.js')];
-            if(deleteCache) delete require.cache[require.resolve('./comandos.js')];
-            processarMensagem = require('./comandos.js');
-        } catch (erroSintaxe) {
-            console.error('❌ Erro de sintaxe ao recarregar módulos:', erroSintaxe.message);
+async function startBot(reconnections = 5) {
+    if (reconnections <= 0) {
+        // se o ultimo retry foi há mais de 1h, então zera os retries
+        if (Date.now() - lastRetry > 60 * 60 * 1000) {
+            reconnections = 5;
+        } else {
+            console.error('❌ Número máximo de tentativas de reconexão atingido. Encerrando o bot.');
+            process.exit(1);
             return;
         }
+    }
 
-        for (const msg of messages) {
-            if (!msg.message || msg.key.fromMe || msg.key.remoteJid === 'status@broadcast') continue;
+    console.log(`🔄 Reconexões restantes: ${reconnections}. Último retry: ${new Date(lastRetry).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`);
 
-            try {
-                await processarMensagem(sock, msg);
-            } catch (erroExecucao) {
-                console.error('⚠️ Erro ao executar comando:', erroExecucao.message);
+    const connection = await api.connect({
+        // O adapter só chama isso quando a sessão ainda não está pareada
+        requestPhoneNumber: askForPhoneNumber,
+        events: {
+            connecting: () => console.log('⏳ Conectando aos servidores do WhatsApp...'),
+
+            connected: () => console.log('✅ Bot conectado e pronto!'),
+
+            disconnected: ({ reason, ended }) => {
+                if (ended) {
+                    console.log('🛑 Sessão encerrada ou bloqueada. Reconexão abortada.');
+                    return;
+                }
+                lastRetry = Date.now();
+                console.log(`⚠️ Conexão fechada (${reason}).`);
+                setTimeout(() => startBot(reconnections - 1), 5000);
+            },
+
+            qr: (qrCode) => {
+                console.log('\n📱 Escaneie o QR Code abaixo no celular:');
+                try {
+                    require('qrcode-terminal').generate(qrCode, { small: true });
+                } catch {
+                    console.log(qrCode);
+                }
+                console.log('');
+            },
+
+            pairingCode: (code) => {
+                console.log(`\n🔑 Código de pareamento: ${code.replace(/(.{4})(.{4})/, "$1-$2")}`);
+                console.log('📲 No celular: Aparelhos conectados → Conectar aparelho → Conectar com número de telefone\n');
+            },
+
+            // Delega contatos e histórico para agenda.js
+            history: agenda.processHistory,
+            contacts: (contactList) => {
+                if (agenda.updateContactList(contactList)) {
+                    console.log(`📒 Agenda atualizada (${Object.keys(agenda.contactAgenda).length} contatos).`);
+                }
+            },
+
+            // Delega mensagens para comandos.js (parse) e fila.js com hot-reload
+            messages: async (incomingMessages) => {
+                let commands, messageQueue;
+                try {
+                    if (deleteCache) delete require.cache[require.resolve('./humanizar.js')];
+                    if (deleteCache) delete require.cache[require.resolve('./fila.js')];
+                    if (deleteCache) delete require.cache[require.resolve('./comandos.js')];
+                    commands = require('./comandos.js');
+                    messageQueue = require('./fila.js');
+                } catch (syntaxError) {
+                    console.error('❌ Erro de sintaxe ao recarregar módulos:', syntaxError.message);
+                    return;
+                }
+
+                for (const message of incomingMessages) {
+                    try {
+                        // Defesa adicional: adapters devem filtrar ecos enviados pelo próprio bot.
+                        if (message.fromMe) continue;
+                        const { contact, text } = commands.parseMessage(message);
+                        messageQueue.enqueue(connection, message, contact, text);
+                    } catch (executionError) {
+                        console.error('⚠️ Erro ao enfileirar mensagem:', executionError.message);
+                    }
+                }
             }
         }
     });
+
+    currentConnection = connection;
 }
 
 process.on('SIGINT', () => {
     console.log('\n🛑 Encerrando bot de forma limpa...');
-    if (sockAtual) sockAtual.end(undefined);
+    api.disconnect(currentConnection);
     setTimeout(() => process.exit(0), 1000);
 });
 
-iniciarBot();
+startBot();

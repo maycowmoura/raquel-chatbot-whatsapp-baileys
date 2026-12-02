@@ -1,59 +1,45 @@
-const { getContentType } = require('baileys');
-const { agendaContatos } = require('./agenda.js');
-const { responderHumanizado } = require('./humanizar.js');
+// Extracts a contact and text from a message already normalized by an adapter.
+// The shape is shared by baileys.js and whatsapp-web.js; see API_WHATSAPP.md.
+const { contactAgenda } = require('./agenda.js');
 
-module.exports = async function processarMensagem(sock, msg) {
-    const jid = msg.key.participant || msg.key.remoteJid;
-    const nomeSalvoNoCelular = agendaContatos[jid] || 'Contato não salvo na agenda';
-    const nomeContato = msg.pushName || 'Contato';
-    console.log(msg);
+function parseMessage(message) {
+    const contact = contactAgenda[message.sender] || message.jid?.split('@')[0] || message.jid;
 
-    console.log(`👤 Número: ${jid} | Perfil: ${nomeContato} | Agenda: ${nomeSalvoNoCelular}`);
+    console.log(`👤 Número: ${message.sender.split('@')[0]} | Perfil: ${message.name} | Agenda: ${contact}`);
 
-    const tipoMensagem = getContentType(msg.message);
+    let finalMessage = '';
 
-    // 1. Mensagens de Texto
-    if (tipoMensagem === 'conversation' || tipoMensagem === 'extendedTextMessage') {
-        const texto = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
-        const comando = texto.trim().toLowerCase();
+    switch (message.type) {
+        case 'texto':
+            finalMessage = message.text;
+            break;
+        case 'audio':
+            finalMessage = '[Usuário enviou um áudio]';
+            break;
+        case 'imagem':
+            finalMessage = message.caption
+                ? `[Usuário enviou uma imagem com legenda: ${message.caption}]`
+                : '[Usuário enviou uma imagem]';
+            break;
+        case 'video':
+            finalMessage = message.caption
+                ? `[Usuário enviou um vídeo com legenda: ${message.caption}]`
+                : '[Usuário enviou um vídeo]';
+            break;
+        case 'documento':
+            finalMessage = `[Usuário enviou um documento: ${message.caption || 'arquivo'}]`;
+            break;
+        case 'figurinha':
+            finalMessage = '[Usuário enviou uma figurinha]';
+            break;
+        default:
+            finalMessage = message.text || '[Usuário enviou algo que não consigo ler]';
+            break;
+    }
 
-        console.log(`📩 [Texto - ${nomeContato}]: ${texto}`);
+    console.log('Mensagem recebida:', finalMessage);
 
-        if (comando === '!oi') {
-            await responderHumanizado(sock, msg, 'Olá! Tudo bem? Como posso ajudar?');
-        } else if (comando === '!ajuda') {
-            await responderHumanizado(sock, msg, 'Comandos disponíveis:\n*!oi* - Saudação\n*!ajuda* - Lista de comandos');
-        }
-    }
-    // 2. Mensagens de Áudio
-    else if (tipoMensagem === 'audioMessage') {
-        const isNotaDeVoz = msg.message.audioMessage.ptt;
-        console.log(`🎤 [${isNotaDeVoz ? 'Áudio de Voz' : 'Arquivo de Áudio'} - ${nomeContato}]`);
-        await responderHumanizado(sock, msg, 'Recebi seu áudio! No momento ainda não consigo ouvir áudios, por favor escreva em texto.');
-    }
-    // 3. Imagens / Fotos
-    else if (tipoMensagem === 'imageMessage') {
-        const legenda = msg.message.imageMessage.caption || '(sem legenda)';
-        console.log(`🖼️ [Foto - ${nomeContato}]: ${legenda}`);
-        await responderHumanizado(sock, msg, 'Recebi sua foto! Já vou dar uma olhada.');
-    }
-    // 4. Vídeos
-    else if (tipoMensagem === 'videoMessage') {
-        const legenda = msg.message.videoMessage.caption || '(sem legenda)';
-        console.log(`🎥 [Vídeo - ${nomeContato}]: ${legenda}`);
-        await responderHumanizado(sock, msg, 'Recebi seu vídeo!');
-    }
-    // 5. Documentos
-    else if (tipoMensagem === 'documentMessage' || tipoMensagem === 'documentWithCaptionMessage') {
-        const doc = msg.message.documentMessage || msg.message.documentWithCaptionMessage?.message?.documentMessage;
-        const nomeArquivo = doc?.fileName || 'arquivo';
-        console.log(`📄 [Documento - ${nomeContato}]: ${nomeArquivo}`);
-        await responderHumanizado(sock, msg, `Recebi o documento *${nomeArquivo}*!`);
-    }
-    // 6. Figurinhas
-    else if (tipoMensagem === 'stickerMessage') {
-        const isAnimada = msg.message.stickerMessage.isAnimated;
-        console.log(`👾 [Figurinha ${isAnimada ? 'Animada' : 'Estática'} - ${nomeContato}]`);
-        await responderHumanizado(sock, msg, 'Boa figurinha! 😄');
-    }
-};
+    return { contact, text: finalMessage };
+}
+
+module.exports = { parseMessage };

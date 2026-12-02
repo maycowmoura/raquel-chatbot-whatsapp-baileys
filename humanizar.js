@@ -1,27 +1,39 @@
-const { delay } = require('baileys');
-
+const api = require('./conector.js');
 
 function randomBetween(min, max) {
     return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
-async function responderHumanizado(sock, msg, textoResposta) {
-    const remetente = msg.key.remoteJid;
+// Processes one sender's accumulated queue, requests an AI reply, marks the
+// messages as read, and sends the reply.
+async function processMessages({ jid, connection, contact, messages, texts }) {
+    if (texts.length === 0) {
+        console.log(`Mensagens ignoradas de ${jid} (sem texto)`);
+        await api.markAsRead(connection, messages);
+        return;
+    }
 
-    await delay(randomBetween(2000, 5000));
-    await sock.sendPresenceUpdate('available', remetente);
-    await sock.readMessages([msg.key]);
-    await delay(randomBetween(1000, 2500));
-    await sock.sendPresenceUpdate('composing', remetente);
+    const messageText = texts.join('\n');
+    console.log(`📩 Fila de ${jid}: ${messages.length} mensagem(ns) | Conteúdo: ${messageText}`);
+    console.log('Carregando resposta da IA...');
 
-    const tempoDigitando = Math.min(Math.max(textoResposta.length * 50, 1500), 5000);
-    await delay(tempoDigitando);
+    const response = await fetch(`https://raquel-chatbot.maycowmoura.workers.dev/?phone=${encodeURIComponent(contact)}&message=${encodeURIComponent(messageText)}`);
+    const responseData = await response.json();
+    const replyText = responseData.reply;
+    console.log(`Resposta da IA: ${replyText}`);
 
-    await sock.sendPresenceUpdate('paused', remetente);
-    await sock.sendMessage(remetente, { text: textoResposta }/*, { quoted: msg }*/);
+    await api.wait(randomBetween(500, 2000));
+    await api.markAsRead(connection, messages); // Marca todas como lidas
+    await api.wait(randomBetween(1000, 2000));
+    await api.startTyping(connection, jid);
 
-    await delay(randomBetween(3000, 6000));
-    await sock.sendPresenceUpdate('unavailable', remetente);
+    const typingDuration = Math.min(Math.max(replyText.length * 50, 1500), 5000);
+    await api.wait(typingDuration);
+
+    await api.stopTyping(connection, jid);
+    await api.sendMessage(connection, jid, replyText/*, { quoting: messages[0] }*/);
+
+    await api.wait(randomBetween(3000, 6000));
 }
 
-module.exports = { responderHumanizado };
+module.exports = { processMessages };

@@ -10,18 +10,18 @@ AZUL='\033[0;34m'
 NC='\033[0m'
 
 echo -e "${AZUL}====================================================${NC}"
-echo -e "${AZUL}   🚀 Instalador Automático - Bot WhatsApp Baileys  ${NC}"
+echo -e "${AZUL}   🚀 Instalador Automático - Raquel WhatsApp Bot  ${NC}"
 echo -e "${AZUL}====================================================${NC}\n"
 
 # 1. Evita que o Android suspenda o Termux durante a instalação
 termux-wake-lock || true
 
-# 2. Atualiza pacotes e instala dependências do sistema
-echo -e "${AMARELO}[1/6] Atualizando Termux e instalando Node.js, Git, SSH e SFTP...${NC}"
+# 1. Atualiza pacotes e instala dependências do sistema
+echo -e "${AMARELO}[1/6] Atualizando Termux e instalando Node.js, npm, Git, SSH e SFTP...${NC}"
 pkg update -y && pkg upgrade -y
-pkg install -y nodejs git openssh openssh-sftp-server
+pkg install -y nodejs-lts npm git openssh openssh-sftp-server
 
-# 3. Configura o SSH caso ainda não tenha sido configurado
+# 2. Configura o SSH caso ainda não tenha sido configurado
 echo -e "\n${AMARELO}[2/6] Configurando acesso remoto (SSH)...${NC}"
 if [ ! -f "$HOME/.ssh/authorized_keys" ] && [ ! -f "$PREFIX/etc/ssh/ssh_host_ed25519_key" ]; then
     ssh-keygen -A
@@ -35,7 +35,7 @@ if ! pgrep -x "sshd" > /dev/null; then
     sshd
 fi
 
-# 4. Clona ou atualiza o repositório do GitHub
+# 3. Clona ou atualiza o repositório do GitHub
 echo -e "\n${AMARELO}[3/6] Configurando o código do projeto...${NC}"
 REPO_URL="https://github.com/maycowmoura/raquel-chatbot-whatsapp-baileys.git"
 PASTA_PROJETO="$HOME/bot-baileys"
@@ -55,14 +55,24 @@ else
     cd "$PASTA_PROJETO"
 fi
 
-# 5. Instala dependências do Node.js e PM2
-echo -e "\n${AMARELO}[4/6] Instalando dependências do Baileys e PM2...${NC}"
-if [ ! -f "package.json" ]; then
-    npm init -y
-    npm install @whiskeysockets/baileys pino qrcode-terminal
+# 4. Instala o Chromium se o adapter ativo for whatsapp-web.js
+if sed -n '/^[[:space:]]*module\.exports/p' conector.js | grep -Fq "require('./whatsapp-web.js')"; then
+    echo -e "\n${AMARELO}[4/6] Instalando Chromium para o whatsapp-web.js...${NC}"
+    pkg install -y x11-repo
+    pkg update -y
+    pkg install -y chromium
 else
-    npm install
+    echo -e "\n${AMARELO}[4/6] Adapter Baileys ativo; Chromium não é necessário.${NC}"
 fi
+
+# 5. Instala exatamente as dependências registradas no package-lock.json
+echo -e "\n${AMARELO}[5/6] Instalando dependências do projeto e PM2...${NC}"
+if [ ! -f "package.json" ] || [ ! -f "package-lock.json" ]; then
+    echo -e "${AMARELO}package.json ou package-lock.json não encontrado no repositório.${NC}"
+    exit 1
+fi
+
+npm ci
 
 npm install -g pm2
 
@@ -70,6 +80,7 @@ npm install -g pm2
 USUARIO=$(whoami)
 IP_LOCAL=$(ifconfig 2>/dev/null | grep -A 1 'wlan0' | grep 'inet ' | awk '{print $2}')
 
+echo -e "\n${AMARELO}[6/6] Instalação finalizada.${NC}"
 echo -e "\n${VERDE}====================================================${NC}"
 echo -e "${VERDE}✅ INSTALAÇÃO CONCLUÍDA COM SUCESSO!${NC}"
 echo -e "${VERDE}====================================================${NC}"
@@ -81,6 +92,6 @@ echo -e "   • Comando:  ${VERDE}ssh -p 8022 ${USUARIO}@${IP_LOCAL}${NC}"
 
 echo -e "\n📱 ${AZUL}Próximos passos:${NC}"
 echo -e "   1. Puxe a barra de notificações do Android e garanta que o ${AMARELO}Wake Lock${NC} está ativo."
-echo -e "   2. Rode ${VERDE}cd ~/bot-baileys && node index.js${NC} para escanear o QR Code pela primeira vez."
+echo -e "   2. Rode ${VERDE}cd ~/bot-baileys && node index.js${NC}, digite o número e vincule o aparelho com o código mostrado."
 echo -e "   3. Depois de conectar, aperte ${AMARELO}Ctrl+C${NC} e rode:"
-echo -e "      ${VERDE}pm2 start index.js --name bot-baileys && pm2 save${NC}\n"
+echo -e "      ${VERDE}pm2 start index.js --name raquel-whatsapp-bot && pm2 save${NC}\n"

@@ -1,51 +1,53 @@
 const fs = require('fs');
 
-const ARQUIVO_AGENDA = './agenda.json';
-let agendaContatos = {};
+const AGENDA_FILE = './agenda.json';
+let contactAgenda = {};
 
-if (fs.existsSync(ARQUIVO_AGENDA)) {
+if (fs.existsSync(AGENDA_FILE)) {
     try {
-        agendaContatos = JSON.parse(fs.readFileSync(ARQUIVO_AGENDA, 'utf-8'));
-        console.log(`📂 Agenda carregada do disco (${Object.keys(agendaContatos).length} contatos).`);
-    } catch (erro) {
-        console.error('⚠️ Erro ao ler agenda.json:', erro.message);
+        contactAgenda = JSON.parse(fs.readFileSync(AGENDA_FILE, 'utf-8'));
+        console.log(`📂 Agenda carregada do disco (${Object.keys(contactAgenda).length} contatos).`);
+    } catch (error) {
+        console.error('⚠️ Erro ao ler agenda.json:', error.message);
     }
 }
 
-function salvarAgenda() {
+function saveAgenda() {
     try {
-        fs.writeFileSync(ARQUIVO_AGENDA, JSON.stringify(agendaContatos, null, 2), 'utf-8');
-    } catch (erro) {
-        console.error('⚠️ Erro ao salvar agenda.json:', erro.message);
+        fs.writeFileSync(AGENDA_FILE, JSON.stringify(contactAgenda, null, 2), 'utf-8');
+    } catch (error) {
+        console.error('⚠️ Erro ao salvar agenda.json:', error.message);
     }
 }
 
-function atualizarListaContatos(lista) {
-    if (!lista || lista.length === 0) return false;
-    let alterou = false;
-    for (const item of lista) {
-        if (item.name && agendaContatos[item.id] !== item.name) {
-            agendaContatos[item.id] = item.name;
-            alterou = true;
+// Receives contacts normalized by the adapters: [{ jid, name }]
+function updateContactList(items) {
+    if (!items || items.length === 0) return false;
+    let changed = false;
+    for (const entry of items) {
+        if (entry.name && contactAgenda[entry.jid] !== entry.name) {
+            contactAgenda[entry.jid] = entry.name;
+            changed = true;
         }
     }
-    if (alterou) salvarAgenda();
-    return alterou;
+    if (changed) saveAgenda();
+    return changed;
 }
 
-function processarHistorico({ contacts, chats, progress, isLatest }) {
-    const pct = progress !== null && progress !== undefined ? `${progress}%` : 'em andamento...';
-    console.log(`📊 Sincronizando histórico: ${pct} | Contatos: ${contacts?.length || 0} | Chats: ${chats?.length || 0}`);
+// Receives normalized history: { contacts, chats, progress, complete }
+function processHistory({ contacts, chats, progress, complete }) {
+    const percentage = progress !== null && progress !== undefined ? `${progress}%` : 'em andamento...';
+    console.log(`📊 Sincronizando histórico: ${percentage} | Contatos: ${contacts?.length || 0} | Chats: ${chats || 0}`);
 
-    atualizarListaContatos(contacts);
+    updateContactList(contacts);
 
-    if (isLatest || progress === 100) {
-        console.log(`🎉 Sincronização concluída (100%)! Total na agenda: ${Object.keys(agendaContatos).length} contatos.`);
+    if (complete) {
+        console.log(`🎉 Sincronização concluída (100%)! Total na agenda: ${Object.keys(contactAgenda).length} contatos.`);
     }
 }
 
 module.exports = {
-    agendaContatos,
-    atualizarListaContatos,
-    processarHistorico
+    contactAgenda,
+    updateContactList,
+    processHistory
 };
