@@ -17,6 +17,7 @@ const path = require('path');
 
 const BLOCKED_JIDS = ['status@broadcast'];
 const SESSION_DIRECTORY = path.join(__dirname, 'whatsappjs');
+const SESSION_READY_MARKER = path.join(SESSION_DIRECTORY, '.authenticated');
 
 // Motivos de desconexão que NÃO devem gerar reconexão automática
 const FINAL_DISCONNECT_REASONS = ['LOGOUT', 'TOS_BLOCK', 'SMB_TOS_BLOCK', 'PROXYBLOCK', 'DEPRECATED_VERSION'];
@@ -61,7 +62,11 @@ function resolveBrowser() {
 
     // 3. Termux/Android: Chromium compatível
     if (android) {
+        const termuxPrefix = process.env.PREFIX || '/data/data/com.termux/files/usr';
         const browserPath = firstExisting([
+            path.join(termuxPrefix, 'bin', 'chromium-browser'),
+            path.join(termuxPrefix, 'bin', 'chromium'),
+            '/data/data/com.termux/files/usr/bin/chromium-browser',
             '/data/data/com.termux/files/usr/bin/chromium',
             '/usr/bin/chromium',
             '/usr/bin/chromium-browser'
@@ -160,15 +165,18 @@ async function connect({ requestPhoneNumber, events = {} }) {
         : '🌐 Navegador: nenhum encontrado no sistema (o Puppeteer vai baixar o próprio).');
 
     const args = ['--no-sandbox', '--disable-setuid-sandbox'];
-    if (android) args.push('--single-process', '--no-zygote');
+    if (android) {
+        // Termux needs shared memory and GPU workarounds; keep Chromium multi-process.
+        args.push('--disable-dev-shm-usage', '--disable-gpu', '--no-zygote');
+    }
     if (process.env.PUPPETEER_EXTRA_ARGS) {
         args.push(...process.env.PUPPETEER_EXTRA_ARGS.split(' ').filter(Boolean));
     }
 
     // A sessão do navegador é independente dos arquivos de autenticação do Baileys.
-    const sessionExists = fs.existsSync(path.join(SESSION_DIRECTORY, 'session'));
+    const sessionAuthenticated = fs.existsSync(SESSION_READY_MARKER);
     let pairingNumber = null;
-    if (!sessionExists && typeof requestPhoneNumber === 'function') {
+    if (!sessionAuthenticated && typeof requestPhoneNumber === 'function') {
         pairingNumber = await requestPhoneNumber();
     }
 
@@ -196,6 +204,8 @@ async function connect({ requestPhoneNumber, events = {} }) {
     client.on(Events.CODE_RECEIVED, code => events.pairingCode?.(code));
 
     client.on(Events.READY, async () => {
+        fs.mkdirSync(SESSION_DIRECTORY, { recursive: true });
+        fs.writeFileSync(SESSION_READY_MARKER, 'authenticated');
         events.connected?.();
 
         // O whatsapp-web.js não emite eventos de histórico/contatos durante a
@@ -211,10 +221,17 @@ async function connect({ requestPhoneNumber, events = {} }) {
 
     client.on(Events.DISCONNECTED, reason => {
         const reasonText = String(reason);
+        if (FINAL_DISCONNECT_REASONS.includes(reasonText)) {
+            fs.rmSync(SESSION_READY_MARKER, { force: true });
+        }
         events.disconnected?.({
             reason: reasonText,
             ended: FINAL_DISCONNECT_REASONS.includes(reasonText)
         });
+    });
+
+    client.on(Events.AUTHENTICATION_FAILURE, () => {
+        fs.rmSync(SESSION_READY_MARKER, { force: true });
     });
 
     // Mensagens recebidas (o evento `message` já exclui as enviadas por nós)
