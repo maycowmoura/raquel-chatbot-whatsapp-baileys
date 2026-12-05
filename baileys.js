@@ -67,6 +67,11 @@ function normalizeMessage(rawMessage) {
         caption = document?.fileName || null;
     }
 
+    const rawTimestamp = rawMessage.messageTimestamp;
+    const timestampSeconds = typeof rawTimestamp?.toNumber === 'function'
+        ? rawTimestamp.toNumber()
+        : Number(rawTimestamp || 0);
+
     return {
         id: rawMessage.key.id,
         key: rawMessage.key,
@@ -77,6 +82,7 @@ function normalizeMessage(rawMessage) {
         text,
         caption,
         type,
+        timestamp: timestampSeconds * 1000,
         raw: rawMessage
     };
 }
@@ -101,7 +107,7 @@ function normalizeContacts(items) {
  * @returns {Promise<object>} connection (objeto opaco)
  */
 async function connect({ requestPhoneNumber, events = {} }) {
-    console.log('🔄 Carregando sessão local...');
+    console.log('🔄 Baileys: Carregando sessão local...');
     const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIRECTORY);
 
     // Pareamento interrompido deixa `me` salvo sem `registered`, o que faz o
@@ -191,7 +197,7 @@ async function connect({ requestPhoneNumber, events = {} }) {
 
         const normalizedMessages = [];
         for (const incomingMessage of messages) {
-            if (!incomingMessage.message || incomingMessage.key.fromMe || BLOCKED_JIDS.includes(incomingMessage.key.remoteJid)) continue;
+            if (!incomingMessage.message || BLOCKED_JIDS.includes(incomingMessage.key.remoteJid)) continue;
             normalizedMessages.push(normalizeMessage(incomingMessage));
         }
         if (normalizedMessages.length) await events.messages?.(normalizedMessages);

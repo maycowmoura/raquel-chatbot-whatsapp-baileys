@@ -2,3 +2,4 @@ node_modules/
 baileys/
 whatsappjs/
 .wwebjs_cache/
+global_storage,json

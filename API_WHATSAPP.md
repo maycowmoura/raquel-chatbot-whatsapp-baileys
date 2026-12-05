@@ -73,16 +73,17 @@ independente da biblioteca:
 
 ```js
 {
-    id:       'ABC123',        // id único da mensagem
-    key:      <objeto opaco>,  // usado internamente por markAsRead
-    jid:      '5511999999999@c.us',  // chat (pra responder)
-    sender:   '5511999999999@c.us',  // quem enviou (em grupo: o participante)
-    fromMe:   false,
-    name:     'João',          // nome de exibição
-    text:     'oi',            // texto puro ('' se for mídia sem legenda)
-    caption:  null,            // legenda da mídia; em `documento`, o nome do arquivo
-    type:     'texto',         // ver abaixo
-    raw:      <mensagem original da biblioteca>
+    id:        'ABC123',        // id único da mensagem
+    key:       <objeto opaco>,  // usado internamente por markAsRead
+    jid:       '5511999999999@c.us',  // chat (pra responder)
+    sender:    '5511999999999@c.us',  // quem enviou (em grupo: o participante)
+    fromMe:    false,
+    name:      'João',          // nome de exibição
+    text:      'oi',            // texto puro ('' se for mídia sem legenda)
+    caption:   null,            // legenda da mídia; em `documento`, o nome do arquivo
+    type:      'texto',         // ver abaixo
+    timestamp: 1710000000000,   // epoch ms
+    raw:       <mensagem original da biblioteca>
 }
 ```
 

@@ -135,6 +135,7 @@ function normalizeMessage(incomingMessage) {
         text,
         caption,
         type,
+        timestamp: incomingMessage.timestamp * 1000,
         raw: incomingMessage
     };
 }
@@ -159,6 +160,8 @@ function normalizeContacts(items) {
  * @returns {Promise<object>} connection (objeto opaco)
  */
 async function connect({ requestPhoneNumber, events = {} }) {
+    console.log('🔄 WhatsApp Web JS: Carregando sessão local...');
+
     const { browserPath, android } = resolveBrowser();
     console.log(browserPath
         ? `🌐 Navegador: ${browserPath}`
@@ -236,7 +239,7 @@ async function connect({ requestPhoneNumber, events = {} }) {
 
     // Mensagens recebidas (o evento `message` já exclui as enviadas por nós)
     client.on(Events.MESSAGE_RECEIVED, message => {
-        if (!message.from || message.fromMe || BLOCKED_JIDS.includes(message.from)) return;
+        if (!message.from || BLOCKED_JIDS.includes(message.from)) return;
         try {
             events.messages?.([normalizeMessage(message)]);
         } catch (error) {

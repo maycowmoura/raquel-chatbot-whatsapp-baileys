@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { IGNORED_CONTACTS_FLAGS } = require('./config.js');
 
 const AGENDA_FILE = './agenda.json';
 let contactAgenda = {};
@@ -46,8 +47,32 @@ function processHistory({ contacts, chats, progress, complete }) {
     }
 }
 
+function shouldIgnoreContact(jid) {
+    const contact = contactAgenda[jid] ?? '';
+    const phone = jid.split('@')[0];
+    if (IGNORED_CONTACTS_FLAGS.some(flag => contact.includes(flag))) {
+        return true;
+    }
+
+    const storage = global.GLOBAL_STORAGE;
+
+    const tempIgnored = storage?.ignored_chats?.find(ignored => {
+        const normalizedChatId = ignored.chatId.replace(/\D/g, '');
+        if (normalizedChatId == phone || normalizedChatId == contact) {
+            if (ignored.ignoreUntil && ignored.ignoreUntil >= Date.now()) {
+                return true;
+            }
+        }
+    });
+
+    if (tempIgnored) {
+        return true;
+    }
+}
+
 module.exports = {
     contactAgenda,
+    shouldIgnoreContact,
     updateContactList,
     processHistory
 };

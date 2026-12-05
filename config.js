@@ -1,0 +1,7 @@
+module.exports = {
+  SHOULD_DELETE_CACHE: true,
+  MAX_RECONNECTIONS_PER_HOUR: 5,
+  QUEUE_WAIT_MS: 10000, // 10s
+  IGNORE_MSG_OLDER_THAN_MS: 30 * 60 * 1000, // 30m
+  IGNORED_CONTACTS_FLAGS: ['**', '[i]'],
+}

@@ -5,5 +5,10 @@
 //   './whatsapp-web.js' -> whatsapp-web.js (Puppeteer/Chromium)
 //
 // Todos os outros arquivos do projeto importam APENAS este arquivo.
-// module.exports = require('./baileys.js');
-module.exports = require('./whatsapp-web.js');
+
+
+const USE_BAILEYS = false;
+
+
+
+module.exports = USE_BAILEYS ? require('./baileys.js') : require('./whatsapp-web.js');

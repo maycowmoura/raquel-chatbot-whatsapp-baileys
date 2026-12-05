@@ -7,10 +7,10 @@
 // =============================================================================
 const api = require('./conector.js');
 const readline = require('readline');
+const { SHOULD_DELETE_CACHE, MAX_RECONNECTIONS_PER_HOUR } = require('./config.js');
 
-const deleteCache = true;
 
-if (deleteCache) delete require.cache[require.resolve('./agenda.js')];
+if (SHOULD_DELETE_CACHE) delete require.cache[require.resolve('./agenda.js')];
 const agenda = require('./agenda.js');
 
 let currentConnection = null;
@@ -32,7 +32,7 @@ function askForPhoneNumber() {
     });
 }
 
-async function startBot(reconnections = 5) {
+async function startBot(reconnections = MAX_RECONNECTIONS_PER_HOUR) {
     if (reconnections <= 0) {
         // se o ultimo retry foi há mais de 1h, então zera os retries
         if (Date.now() - lastRetry > 60 * 60 * 1000) {
@@ -91,9 +91,9 @@ async function startBot(reconnections = 5) {
             messages: async (incomingMessages) => {
                 let commands, messageQueue;
                 try {
-                    if (deleteCache) delete require.cache[require.resolve('./humanizar.js')];
-                    if (deleteCache) delete require.cache[require.resolve('./fila.js')];
-                    if (deleteCache) delete require.cache[require.resolve('./comandos.js')];
+                    if (SHOULD_DELETE_CACHE) delete require.cache[require.resolve('./humanizar.js')];
+                    if (SHOULD_DELETE_CACHE) delete require.cache[require.resolve('./fila.js')];
+                    if (SHOULD_DELETE_CACHE) delete require.cache[require.resolve('./comandos.js')];
                     commands = require('./comandos.js');
                     messageQueue = require('./fila.js');
                 } catch (syntaxError) {
@@ -103,8 +103,10 @@ async function startBot(reconnections = 5) {
 
                 for (const message of incomingMessages) {
                     try {
+                        console.log(message.text, message.raw, Date.now());
+
                         // Defesa adicional: adapters devem filtrar ecos enviados pelo próprio bot.
-                        if (message.fromMe) continue;
+                        if (message.fromMe || message.text.trim() === '' || message.jid.endsWith('@g.us')) continue;
                         const { contact, text } = commands.parseMessage(message);
                         messageQueue.enqueue(connection, message, contact, text);
                     } catch (executionError) {
@@ -123,5 +125,9 @@ process.on('SIGINT', () => {
     api.disconnect(currentConnection);
     setTimeout(() => process.exit(0), 1000);
 });
+
+
+require('./webhook.js')();
+
 
 startBot();
