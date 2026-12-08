@@ -13,11 +13,12 @@ const {
     fetchLatestWaWebVersion,
     Browsers,
     getContentType,
-    delay
+    delay,
+    downloadMediaMessage
 } = require('baileys');
 const pino = require('pino');
 
-const BLOCKED_JIDS = ['status@broadcast'];
+const BLOCKED_JIDS = ['status@broadcast', '0@c.us'];
 const SESSION_DIRECTORY = 'baileys/auth_info';
 
 // -----------------------------------------------------------------------------
@@ -43,7 +44,7 @@ const TEXT_TYPES = [
     'templateButtonReplyMessage'
 ];
 
-function normalizeMessage(rawMessage) {
+async function normalizeMessage(rawMessage, upcomingType) {
     const content = rawMessage.message || {};
     const rawType = getContentType(content);
 
@@ -59,13 +60,33 @@ function normalizeMessage(rawMessage) {
         || '';
 
     let caption = null;
-    if (type === 'imagem') caption = content.imageMessage?.caption || null;
-    else if (type === 'video') caption = content.videoMessage?.caption || null;
-    else if (type === 'documento') {
+    let mimetype = null;
+    let mediaSize = null;
+
+    if (type === 'imagem') {
+        caption = content.imageMessage?.caption || null;
+        mimetype = content.imageMessage?.mimetype;
+        mediaSize = content.imageMessage?.fileLength;
+    } else if (type === 'video') {
+        caption = content.videoMessage?.caption || null;
+        mimetype = content.videoMessage?.mimetype;
+        mediaSize = content.videoMessage?.fileLength;
+    } else if (type === 'documento') {
         const document = content.documentMessage
-            || content.documentWithCaptionMessage?.message?.documentMessage;
+        || content.documentWithCaptionMessage?.message?.documentMessage;
         caption = document?.fileName || null;
+        mimetype = content.documentMessage?.mimetype;
+        mediaSize = content.documentMessage?.fileLength;
     }
+
+
+    let media = null;
+    if (['audio', 'imagem', 'documento'].includes(type)) {
+        const buffer = await downloadMediaMessage(rawMessage, 'buffer');
+        const base64 = buffer.toString('base64');
+        media = `data:${mimetype};base64,${base64}`;
+    }
+
 
     const rawTimestamp = rawMessage.messageTimestamp;
     const timestampSeconds = typeof rawTimestamp?.toNumber === 'function'
@@ -82,7 +103,9 @@ function normalizeMessage(rawMessage) {
         text,
         caption,
         type,
-        isRealtime: rawMessage.type == 'notify',
+        media,
+        mediaSize,
+        isRealtime: upcomingType == 'notify',
         timestamp: timestampSeconds * 1000,
         raw: rawMessage
     };
@@ -199,7 +222,7 @@ async function connect({ requestPhoneNumber, events = {} }) {
         const normalizedMessages = [];
         for (const incomingMessage of messages) {
             if (!incomingMessage.message || BLOCKED_JIDS.includes(incomingMessage.key.remoteJid)) continue;
-            normalizedMessages.push(normalizeMessage(incomingMessage));
+            normalizedMessages.push(await normalizeMessage(incomingMessage, type));
         }
         if (normalizedMessages.length) {
             if (type == 'notify') {

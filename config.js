@@ -5,4 +5,5 @@ module.exports = {
   QUEUE_WAIT_MS: 10000, // 10s
   IGNORE_MSG_OLDER_THAN_MS: 30 * 60 * 1000, // 30m
   IGNORED_CONTACTS_FLAGS: ['**', '[i]'],
+  MEDIA_SIZE_LIMIT: 1e+7, // 10MB
 }

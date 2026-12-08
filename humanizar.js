@@ -15,7 +15,7 @@ async function processMessages({ jid, connection, contact, messages, texts }) {
     const messageText = texts.join('\n');
     console.log(`📩 Fila de ${jid}: ${messages.length} mensagem(ns) | Conteúdo: ${messageText}`);
     console.log('Carregando resposta da IA...');
-    return;
+    // return;
 
     const response = await fetch(`https://raquel-chatbot.maycowmoura.workers.dev/?phone=${encodeURIComponent(contact)}&message=${encodeURIComponent(messageText)}`);
     const responseData = await response.json();

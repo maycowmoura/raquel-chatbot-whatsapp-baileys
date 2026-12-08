@@ -5,7 +5,7 @@ const { getContactName } = require('./agenda.js');
 function parseMessage(message) {
     const contact = getContactName(message.sender) || message.sender?.split('@')[0] || message.jid?.split('@')[0] || message.jid;
 
-    console.log(`👤 Número: ${message.sender.split('@')[0]} | Perfil: ${message.name} | Agenda: ${contact}`);
+    console.log(`👤 : ${contact}`);
 
     let finalMessage = '';
 

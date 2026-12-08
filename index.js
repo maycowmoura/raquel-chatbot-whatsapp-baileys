@@ -6,6 +6,7 @@
 // basta alterar UMA linha em conector.js.
 // =============================================================================
 const api = require('./conector.js');
+const startWebhook = require('./webhook.js')();
 const readline = require('readline');
 const { SHOULD_DELETE_CACHE, MAX_RECONNECTIONS_PER_HOUR } = require('./config.js');
 
@@ -53,7 +54,10 @@ async function startBot(reconnections = MAX_RECONNECTIONS_PER_HOUR) {
         events: {
             connecting: () => console.log('⏳ Conectando aos servidores do WhatsApp...'),
 
-            connected: () => console.log('✅ Bot conectado e pronto!'),
+            connected: () => {
+                console.log('✅ Bot conectado e pronto!');
+                startWebhook();
+            },
 
             disconnected: ({ reason, ended }) => {
                 if (ended) {
@@ -105,7 +109,9 @@ async function startBot(reconnections = MAX_RECONNECTIONS_PER_HOUR) {
                 for (const message of incomingMessages) {
                     try {
                         // Defesa adicional: adapters devem filtrar ecos enviados pelo próprio bot.
-                        if (message.fromMe || message.text.trim() === '' || message.jid.endsWith('@g.us')) continue;
+                        if (message.fromMe || message.text.trim() === '') continue;
+                        if (message.jid.endsWith('@g.us')) continue; // grupo
+                        if (!message.isRealtime) continue;
                         const { contact, text } = commands.parseMessage(message);
                         messageQueue.enqueue(connection, message, contact, text);
                     } catch (executionError) {
@@ -124,9 +130,6 @@ process.on('SIGINT', () => {
     api.disconnect(currentConnection);
     setTimeout(() => process.exit(0), 1000);
 });
-
-
-require('./webhook.js')();
 
 
 startBot();

@@ -196,6 +196,14 @@ async function normalizeMessage(incomingMessage, client, isBacklog = false) {
 
     const messageData = incomingMessage._data || {};
 
+    let media = null;
+    let mediaSize = null;
+    if(['audio', 'imagem', 'documento'].includes(type)){
+        const rawMedia = await incomingMessage.downloadMedia();
+        media = `data:${rawMedia.mimetype};base64,${rawMedia.data}`;
+        mediaSize = rawMedia.filesize;
+    }
+
     return {
         id: idToText(incomingMessage.id),
         key: incomingMessage,
@@ -206,7 +214,9 @@ async function normalizeMessage(incomingMessage, client, isBacklog = false) {
         text,
         caption,
         type,
-        isRealtime: isBacklog || Date.now() - incomingMessage.timestamp * 1000 < 10000,
+        media,
+        mediaSize,
+        isRealtime: isBacklog ? false : Date.now() - incomingMessage.timestamp * 1000 < 10000,
         timestamp: incomingMessage.timestamp * 1000,
         raw: incomingMessage
     };
@@ -307,7 +317,7 @@ async function connect({ requestPhoneNumber, events = {} }) {
             const contacts = normalizeContacts(await client.getContacts());
             events.contacts?.(contacts);
             events.history?.({ contacts: [], chats: 0, progress: 100, complete: true });
-            events.message?.(await loadBacklogMessages(client))
+            events.messages?.(await loadBacklogMessages(client))
         } catch (error) {
             console.error('⚠️ Erro ao sincronizar contatos:', error.message);
         }
