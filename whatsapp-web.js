@@ -20,6 +20,7 @@ const BACKLOG_MAX_MESSAGES_LOAD = 10;
 const BLOCKED_JIDS = ['status@broadcast', '0@c.us'];
 const SESSION_DIRECTORY = path.join(__dirname, 'whatsappjs');
 const SESSION_READY_MARKER = path.join(SESSION_DIRECTORY, '.authenticated');
+const SESSION_READY_MARKER = path.join(SESSION_DIRECTORY, '.authenticated');
 
 // Motivos de desconexão que NÃO devem gerar reconexão automática
 const FINAL_DISCONNECT_REASONS = ['LOGOUT', 'TOS_BLOCK', 'SMB_TOS_BLOCK', 'PROXYBLOCK', 'DEPRECATED_VERSION'];
@@ -65,7 +66,11 @@ function resolveBrowser() {
     // 3. Termux/Android: Chromium compatível
     if (android) {
         const termuxPrefix = process.env.PREFIX || '/data/data/com.termux/files/usr';
+        const termuxPrefix = process.env.PREFIX || '/data/data/com.termux/files/usr';
         const browserPath = firstExisting([
+            path.join(termuxPrefix, 'bin', 'chromium-browser'),
+            path.join(termuxPrefix, 'bin', 'chromium'),
+            '/data/data/com.termux/files/usr/bin/chromium-browser',
             path.join(termuxPrefix, 'bin', 'chromium-browser'),
             path.join(termuxPrefix, 'bin', 'chromium'),
             '/data/data/com.termux/files/usr/bin/chromium-browser',
@@ -260,13 +265,19 @@ async function connect({ requestPhoneNumber, events = {} }) {
         // Termux needs shared memory and GPU workarounds; keep Chromium multi-process.
         args.push('--disable-dev-shm-usage', '--disable-gpu', '--no-zygote');
     }
+    if (android) {
+        // Termux needs shared memory and GPU workarounds; keep Chromium multi-process.
+        args.push('--disable-dev-shm-usage', '--disable-gpu', '--no-zygote');
+    }
     if (process.env.PUPPETEER_EXTRA_ARGS) {
         args.push(...process.env.PUPPETEER_EXTRA_ARGS.split(' ').filter(Boolean));
     }
 
     // A sessão do navegador é independente dos arquivos de autenticação do Baileys.
     const sessionAuthenticated = fs.existsSync(SESSION_READY_MARKER);
+    const sessionAuthenticated = fs.existsSync(SESSION_READY_MARKER);
     let pairingNumber = null;
+    if (!sessionAuthenticated && typeof requestPhoneNumber === 'function') {
     if (!sessionAuthenticated && typeof requestPhoneNumber === 'function') {
         pairingNumber = await requestPhoneNumber();
     }
@@ -315,6 +326,9 @@ async function connect({ requestPhoneNumber, events = {} }) {
 
     client.on(Events.DISCONNECTED, reason => {
         const reasonText = String(reason);
+        if (FINAL_DISCONNECT_REASONS.includes(reasonText)) {
+            fs.rmSync(SESSION_READY_MARKER, { force: true });
+        }
         if (FINAL_DISCONNECT_REASONS.includes(reasonText)) {
             fs.rmSync(SESSION_READY_MARKER, { force: true });
         }
