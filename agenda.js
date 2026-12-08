@@ -47,33 +47,23 @@ function processHistory({ contacts, chats, progress, complete }) {
     }
 }
 
-function getContactName(message) {
-    for (const jid of [message?.sender, message?.jid]) {
-        const number = String(jid || '').split('@')[0];
-        if (!number || number === 'undefined') continue;
-
-        for (const suffix of ['c.us', 's.whatsapp.net', 'lid']) {
-            const name = contactAgenda[`${number}@${suffix}`];
-            if (name) return name;
-        }
+function getContactName(jid) {
+    for (const suffix of ['', '@c.us', '@s.whatsapp.net', '@lid']) {
+        const name = contactAgenda[jid + suffix];
+        if (name) return name;
     }
     return '';
 }
 
-function shouldIgnoreContact(messageOrJid) {
-    const message = typeof messageOrJid === 'string' ? { jid: messageOrJid, sender: messageOrJid } : messageOrJid;
-    const name = getContactName(message);
+function shouldIgnoreContact(jid) {
+    const name = getContactName(jid);
 
     if (IGNORED_CONTACTS_FLAGS.some(flag => name.includes(flag))) return true;
-
-    for (const jid of [message?.jid, message?.sender].filter(Boolean)) {
-        const phone = String(jid).split('@')[0];
-        const ignored = global.GLOBAL_STORAGE?.ignored_chats?.find(item => {
-            const id = item.chatId.replace(/\D/g, '');
-            return (id == phone || id == name) && item.ignoreUntil >= Date.now();
-        });
-        if (ignored) return true;
-    }
+    const ignored = global.GLOBAL_STORAGE?.ignored_chats?.find(item => {
+        const id = item.chatId.replace(/\D/g, '');
+        return (id == name) && item.ignoreUntil >= Date.now();
+    });
+    if (ignored) return true;
 }
 
 module.exports = {
