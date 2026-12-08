@@ -1,4 +1,5 @@
 module.exports = {
+  USE_BAILEYS: false,
   SHOULD_DELETE_CACHE: true,
   MAX_RECONNECTIONS_PER_HOUR: 5,
   QUEUE_WAIT_MS: 10000, // 10s

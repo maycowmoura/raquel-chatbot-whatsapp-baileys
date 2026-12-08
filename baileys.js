@@ -82,6 +82,7 @@ function normalizeMessage(rawMessage) {
         text,
         caption,
         type,
+        isRealtime: rawMessage.type == 'notify',
         timestamp: timestampSeconds * 1000,
         raw: rawMessage
     };
@@ -193,14 +194,20 @@ async function connect({ requestPhoneNumber, events = {} }) {
 
     // Mensagens recebidas
     socket.ev.on('messages.upsert', async ({ messages, type }) => {
-        if (type !== 'notify') return;
+        if (type !== 'notify' && type !== 'append') return;
 
         const normalizedMessages = [];
         for (const incomingMessage of messages) {
             if (!incomingMessage.message || BLOCKED_JIDS.includes(incomingMessage.key.remoteJid)) continue;
             normalizedMessages.push(normalizeMessage(incomingMessage));
         }
-        if (normalizedMessages.length) await events.messages?.(normalizedMessages);
+        if (normalizedMessages.length) {
+            if (type == 'notify') {
+                await events.messages?.(normalizedMessages);
+            } else if (type == 'append') {
+                await events.backlog?.(normalizedMessages);
+            }
+        }
     });
 
     return socket;

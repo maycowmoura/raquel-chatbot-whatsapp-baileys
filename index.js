@@ -12,6 +12,7 @@ const { SHOULD_DELETE_CACHE, MAX_RECONNECTIONS_PER_HOUR } = require('./config.js
 
 if (SHOULD_DELETE_CACHE) delete require.cache[require.resolve('./agenda.js')];
 const agenda = require('./agenda.js');
+const { fstat } = require('fs');
 
 let currentConnection = null;
 let lastRetry = Date.now();
@@ -103,8 +104,6 @@ async function startBot(reconnections = MAX_RECONNECTIONS_PER_HOUR) {
 
                 for (const message of incomingMessages) {
                     try {
-                        console.log(message.text, message.raw, Date.now());
-
                         // Defesa adicional: adapters devem filtrar ecos enviados pelo próprio bot.
                         if (message.fromMe || message.text.trim() === '' || message.jid.endsWith('@g.us')) continue;
                         const { contact, text } = commands.parseMessage(message);

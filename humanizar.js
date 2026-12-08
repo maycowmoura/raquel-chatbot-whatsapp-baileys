@@ -15,6 +15,7 @@ async function processMessages({ jid, connection, contact, messages, texts }) {
     const messageText = texts.join('\n');
     console.log(`📩 Fila de ${jid}: ${messages.length} mensagem(ns) | Conteúdo: ${messageText}`);
     console.log('Carregando resposta da IA...');
+    return;
 
     const response = await fetch(`https://raquel-chatbot.maycowmoura.workers.dev/?phone=${encodeURIComponent(contact)}&message=${encodeURIComponent(messageText)}`);
     const responseData = await response.json();
@@ -33,7 +34,7 @@ async function processMessages({ jid, connection, contact, messages, texts }) {
     console.log(`Resposta da IA: ${replyText}`);
 
     await api.markAsRead(connection, messages); // Marca todas como lidas
-    await api.wait(randomBetween(1000, 2000));
+    await api.wait(randomBetween(500, 2000));
     await api.startTyping(connection, jid);
 
     const typingDuration = Math.min(Math.max(replyText.length * 50, 1500), 5000);

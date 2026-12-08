@@ -14,8 +14,10 @@
 const { Client, LocalAuth, Events } = require('whatsapp-web.js');
 const fs = require('fs');
 const path = require('path');
+const { shouldIgnoreContact } = require('./agenda');
 
-const BLOCKED_JIDS = ['status@broadcast'];
+const BACKLOG_MAX_MESSAGES_LOAD = 10;
+const BLOCKED_JIDS = ['status@broadcast', '0@c.us'];
 const SESSION_DIRECTORY = path.join(__dirname, 'whatsappjs');
 const SESSION_READY_MARKER = path.join(SESSION_DIRECTORY, '.authenticated');
 
@@ -108,7 +110,76 @@ const MEDIA_TYPES = {
     sticker: 'figurinha'
 };
 
-function normalizeMessage(incomingMessage) {
+// -----------------------------------------------------------------------------
+// LID -> número real (@c.us)
+// Mensagens podem chegar como 123@lid, mas a agenda salva 5511...@c.us.
+// Resolvemos e guardamos no arquivo para não consultar toda hora.
+// -----------------------------------------------------------------------------
+const LID_MAP_FILE = path.join(SESSION_DIRECTORY, 'lid-map.json');
+let lidMap;
+try { lidMap = JSON.parse(fs.readFileSync(LID_MAP_FILE, 'utf-8')); } catch { lidMap = {}; }
+
+function saveLid(lid, phoneJid) {
+    if (lidMap[lid] === phoneJid) return;
+    lidMap[lid] = phoneJid;
+    fs.mkdirSync(SESSION_DIRECTORY, { recursive: true });
+    fs.writeFileSync(LID_MAP_FILE, JSON.stringify(lidMap, null, 2));
+}
+
+async function resolveJid(jid, client) {
+    if (!jid || !jid.endsWith('@lid')) return jid;
+    if (lidMap[jid]) return lidMap[jid];
+
+    try {
+        const contact = await client.getContactById(jid);
+        const phone = contact?.number && String(contact.number);
+        if (phone) {
+            const phoneJid = `${phone}@c.us`;
+            saveLid(jid, phoneJid);
+            return phoneJid;
+        }
+    } catch {
+        // Sem resolução: mantém o LID original.
+    }
+
+    return jid;
+}
+
+function normalizeContacts(items) {
+    const contacts = [];
+    const seen = new Set();
+    const add = (jid, name) => {
+        if (!jid || seen.has(`${jid}|${name}`)) return;
+        seen.add(`${jid}|${name}`);
+        contacts.push({ jid, name });
+    };
+
+    for (const contact of items || []) {
+        const jid = idToText(contact.id);
+        const name = contact.name || contact.pushname || contact.shortName || '';
+        if (!jid) continue;
+        add(jid, name);
+
+        const number = jid.split('@')[0];
+        const phone = contact.number && String(contact.number);
+        if (jid.endsWith('@lid') && phone && phone !== number) {
+            const phoneJid = `${phone}@c.us`;
+            add(phoneJid, name);
+            saveLid(jid, phoneJid);
+        }
+
+        const lid = idToText(contact.lid);
+        if (jid.endsWith('@c.us') && lid) {
+            const lidJid = lid.endsWith('@lid') ? lid : `${lid.split('@')[0]}@lid`;
+            add(lidJid, name);
+            saveLid(lidJid, jid);
+        }
+    }
+
+    return contacts;
+}
+
+async function normalizeMessage(incomingMessage, client, isBacklog = false) {
     const type = incomingMessage.type === 'chat' ? 'texto' : (MEDIA_TYPES[incomingMessage.type] || 'outro');
     const raw = incomingMessage.body || '';
 
@@ -128,23 +199,40 @@ function normalizeMessage(incomingMessage) {
     return {
         id: idToText(incomingMessage.id),
         key: incomingMessage,
-        jid: incomingMessage.from,
-        sender: incomingMessage.author || incomingMessage.from,
+        jid: await resolveJid(incomingMessage.from, client),
+        sender: await resolveJid(incomingMessage.author || incomingMessage.from, client),
         fromMe: !!incomingMessage.fromMe,
         name: messageData.notifyName || messageData.pushname || 'Contato',
         text,
         caption,
         type,
+        isRealtime: isBacklog || Date.now() - incomingMessage.timestamp * 1000 < 10000,
         timestamp: incomingMessage.timestamp * 1000,
         raw: incomingMessage
     };
 }
 
-function normalizeContacts(items) {
-    return (items || []).map(contact => ({
-        jid: idToText(contact.id),
-        name: contact.name || contact.pushname || contact.shortName || ''
-    })).filter(contact => contact.jid);
+async function loadBacklogMessages(client) {
+    const candidates = await client.getChats();
+    const chats = candidates.filter(chat => (
+        !chat.isGroup
+        && chat.timestamp > (global.disconnectedAt || 0)
+        && chat.timestamp < global.connectedAt
+        && !shouldIgnoreContact(idToText(chat.id))
+        && !chat.lastMessage.fromMe
+        && chat.unreadCount !== 0
+    ))
+
+    const backlogPerChat = await Promise.all(
+        chats.map(async chat => {
+            const limit = chat.unreadCount == -1 ? BACKLOG_MAX_MESSAGES_LOAD : chat.unreadCount;
+            const messages = await chat.fetchMessages({ limit });
+
+            return Promise.all(messages.map(message => normalizeMessage(message, client, true)));
+        })
+    );
+
+    return backlogPerChat.flat();
 }
 
 // -----------------------------------------------------------------------------
@@ -209,6 +297,8 @@ async function connect({ requestPhoneNumber, events = {} }) {
     client.on(Events.READY, async () => {
         fs.mkdirSync(SESSION_DIRECTORY, { recursive: true });
         fs.writeFileSync(SESSION_READY_MARKER, 'authenticated');
+        global.connectedAt = Date.now();
+
         events.connected?.();
 
         // O whatsapp-web.js não emite eventos de histórico/contatos durante a
@@ -217,6 +307,7 @@ async function connect({ requestPhoneNumber, events = {} }) {
             const contacts = normalizeContacts(await client.getContacts());
             events.contacts?.(contacts);
             events.history?.({ contacts: [], chats: 0, progress: 100, complete: true });
+            events.message?.(await loadBacklogMessages(client))
         } catch (error) {
             console.error('⚠️ Erro ao sincronizar contatos:', error.message);
         }
@@ -231,6 +322,7 @@ async function connect({ requestPhoneNumber, events = {} }) {
             reason: reasonText,
             ended: FINAL_DISCONNECT_REASONS.includes(reasonText)
         });
+        global.disconnectedAt = Date.now();
     });
 
     client.on(Events.AUTHENTICATION_FAILURE, () => {
@@ -238,10 +330,11 @@ async function connect({ requestPhoneNumber, events = {} }) {
     });
 
     // Mensagens recebidas (o evento `message` já exclui as enviadas por nós)
-    client.on(Events.MESSAGE_RECEIVED, message => {
+    client.on(Events.MESSAGE_CREATE, async message => {
         if (!message.from || BLOCKED_JIDS.includes(message.from)) return;
         try {
-            events.messages?.([normalizeMessage(message)]);
+            const normalized = await normalizeMessage(message, client);
+            events.messages?.([normalized]);
         } catch (error) {
             console.error('⚠️ Erro ao normalizar mensagem:', error.message);
         }

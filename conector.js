@@ -7,8 +7,5 @@
 // Todos os outros arquivos do projeto importam APENAS este arquivo.
 
 
-const USE_BAILEYS = false;
-
-
-
+const { USE_BAILEYS } = require('./config.js');
 module.exports = USE_BAILEYS ? require('./baileys.js') : require('./whatsapp-web.js');

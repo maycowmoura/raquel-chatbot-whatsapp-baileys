@@ -1,7 +1,7 @@
 const fs = require('fs');
-const { IGNORED_CONTACTS_FLAGS } = require('./config.js');
+const { IGNORED_CONTACTS_FLAGS, USE_BAILEYS } = require('./config.js');
 
-const AGENDA_FILE = './agenda.json';
+const AGENDA_FILE = USE_BAILEYS ? './agenda-baileys.json' : './agenda-whatsappwebjs.json';
 let contactAgenda = {};
 
 if (fs.existsSync(AGENDA_FILE)) {
@@ -47,9 +47,30 @@ function processHistory({ contacts, chats, progress, complete }) {
     }
 }
 
+function jidVariants(jid) {
+    if (!jid) return [];
+    const [number, domain] = String(jid).split('@');
+    if (!domain) return [jid];
+    const variants = [jid];
+    for (const suffix of ['c.us', 's.whatsapp.net', 'lid']) {
+        const variant = `${number}@${suffix}`;
+        if (!variants.includes(variant)) variants.push(variant);
+    }
+    return variants;
+}
+
+function getContactName(jid) {
+    if (!jid) return '';
+    for (const variant of jidVariants(jid)) {
+        const name = contactAgenda[variant];
+        if (name) return name;
+    }
+    return '';
+}
+
 function shouldIgnoreContact(jid) {
-    const contact = contactAgenda[jid] ?? '';
-    const phone = jid.split('@')[0];
+    const contact = getContactName(jid);
+    const phone = String(jid || '').split('@')[0];
     if (IGNORED_CONTACTS_FLAGS.some(flag => contact.includes(flag))) {
         return true;
     }
@@ -73,6 +94,7 @@ function shouldIgnoreContact(jid) {
 module.exports = {
     contactAgenda,
     shouldIgnoreContact,
+    getContactName,
     updateContactList,
     processHistory
 };

@@ -1,9 +1,9 @@
 // Extracts a contact and text from a message already normalized by an adapter.
 // The shape is shared by baileys.js and whatsapp-web.js; see API_WHATSAPP.md.
-const { contactAgenda } = require('./agenda.js');
+const { getContactName } = require('./agenda.js');
 
 function parseMessage(message) {
-    const contact = contactAgenda[message.sender] || message.jid?.split('@')[0] || message.jid;
+    const contact = getContactName(message.sender) || message.sender?.split('@')[0] || message.jid?.split('@')[0] || message.jid;
 
     console.log(`👤 Número: ${message.sender.split('@')[0]} | Perfil: ${message.name} | Agenda: ${contact}`);
 
