@@ -7,9 +7,9 @@ let contactAgenda = {};
 if (fs.existsSync(AGENDA_FILE)) {
     try {
         contactAgenda = JSON.parse(fs.readFileSync(AGENDA_FILE, 'utf-8'));
-        console.log(`📂 Agenda carregada do disco (${Object.keys(contactAgenda).length} contatos).`);
+        console.log(`📂 Agenda carregada (${Object.keys(contactAgenda).length} contatos).`);
     } catch (error) {
-        console.error('⚠️ Erro ao ler agenda.json:', error.message);
+        console.error('⚠️ Erro ao ler agenda:', error.message);
     }
 }
 
@@ -17,7 +17,7 @@ function saveAgenda() {
     try {
         fs.writeFileSync(AGENDA_FILE, JSON.stringify(contactAgenda, null, 2), 'utf-8');
     } catch (error) {
-        console.error('⚠️ Erro ao salvar agenda.json:', error.message);
+        console.error('⚠️ Erro ao salvar agenda:', error.message);
     }
 }
 
@@ -47,43 +47,32 @@ function processHistory({ contacts, chats, progress, complete }) {
     }
 }
 
-function jidVariants(jid) {
-    if (!jid) return [];
-    const [number, domain] = String(jid).split('@');
-    if (!domain) return [jid];
-    const variants = [jid];
-    for (const suffix of ['c.us', 's.whatsapp.net', 'lid']) {
-        const variant = `${number}@${suffix}`;
-        if (!variants.includes(variant)) variants.push(variant);
-    }
-    return variants;
-}
+function getContactName(message) {
+    for (const jid of [message?.sender, message?.jid]) {
+        const number = String(jid || '').split('@')[0];
+        if (!number || number === 'undefined') continue;
 
-function getContactName(jid) {
-    if (!jid) return '';
-    for (const variant of jidVariants(jid)) {
-        const name = contactAgenda[variant];
-        if (name) return name;
+        for (const suffix of ['c.us', 's.whatsapp.net', 'lid']) {
+            const name = contactAgenda[`${number}@${suffix}`];
+            if (name) return name;
+        }
     }
     return '';
 }
 
 function shouldIgnoreContact(messageOrJid) {
-    const jids = typeof messageOrJid === 'string'
-        ? [messageOrJid]
-        : [messageOrJid?.jid, messageOrJid?.sender].filter(Boolean);
+    const message = typeof messageOrJid === 'string' ? { jid: messageOrJid, sender: messageOrJid } : messageOrJid;
+    const name = getContactName(message);
 
-    for (const jid of jids) {
-        const contact = getContactName(jid);
+    if (IGNORED_CONTACTS_FLAGS.some(flag => name.includes(flag))) return true;
+
+    for (const jid of [message?.jid, message?.sender].filter(Boolean)) {
         const phone = String(jid).split('@')[0];
-
-        if (IGNORED_CONTACTS_FLAGS.some(flag => contact.includes(flag))) return true;
-
-        const tempIgnored = global.GLOBAL_STORAGE?.ignored_chats?.find(ignored => {
-            const id = ignored.chatId.replace(/\D/g, '');
-            if ((id == phone || id == contact) && ignored.ignoreUntil >= Date.now()) return true;
+        const ignored = global.GLOBAL_STORAGE?.ignored_chats?.find(item => {
+            const id = item.chatId.replace(/\D/g, '');
+            return (id == phone || id == name) && item.ignoreUntil >= Date.now();
         });
-        if (tempIgnored) return true;
+        if (ignored) return true;
     }
 }
 

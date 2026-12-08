@@ -229,7 +229,7 @@ async function loadBacklogMessages(client) {
         && chat.timestamp > (global.disconnectedAt || 0)
         && chat.timestamp < global.connectedAt
         && !shouldIgnoreContact(idToText(chat.id))
-        && !chat.lastMessage.fromMe
+        && (chat.lastMessage && !chat.lastMessage.fromMe)
         && chat.unreadCount !== 0
     ))
 
