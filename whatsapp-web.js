@@ -207,7 +207,7 @@ async function normalizeMessage(incomingMessage, client, isBacklog = false) {
     return {
         id: idToText(incomingMessage.id),
         key: incomingMessage,
-        jid: await resolveJid(incomingMessage.from, client),
+        jid: incomingMessage.from,
         sender: await resolveJid(incomingMessage.author || incomingMessage.from, client),
         fromMe: !!incomingMessage.fromMe,
         name: messageData.notifyName || messageData.pushname || 'Contato',

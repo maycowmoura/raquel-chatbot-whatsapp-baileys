@@ -31,7 +31,7 @@ async function processQueue(jid) {
     delete global.MESSAGE_QUEUES[jid];
     delete queue.timer;
 
-    if (shouldIgnoreContact(jid)) {
+    if (shouldIgnoreContact(queue.messages[0])) {
         console.log(`Contato ignorado: ${jid}`);
         return;
     }

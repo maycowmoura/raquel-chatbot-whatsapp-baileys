@@ -68,26 +68,22 @@ function getContactName(jid) {
     return '';
 }
 
-function shouldIgnoreContact(jid) {
-    const contact = getContactName(jid);
-    const phone = String(jid || '').split('@')[0];
-    if (IGNORED_CONTACTS_FLAGS.some(flag => contact.includes(flag))) {
-        return true;
-    }
+function shouldIgnoreContact(messageOrJid) {
+    const jids = typeof messageOrJid === 'string'
+        ? [messageOrJid]
+        : [messageOrJid?.jid, messageOrJid?.sender].filter(Boolean);
 
-    const storage = global.GLOBAL_STORAGE;
+    for (const jid of jids) {
+        const contact = getContactName(jid);
+        const phone = String(jid).split('@')[0];
 
-    const tempIgnored = storage?.ignored_chats?.find(ignored => {
-        const normalizedChatId = ignored.chatId.replace(/\D/g, '');
-        if (normalizedChatId == phone || normalizedChatId == contact) {
-            if (ignored.ignoreUntil && ignored.ignoreUntil >= Date.now()) {
-                return true;
-            }
-        }
-    });
+        if (IGNORED_CONTACTS_FLAGS.some(flag => contact.includes(flag))) return true;
 
-    if (tempIgnored) {
-        return true;
+        const tempIgnored = global.GLOBAL_STORAGE?.ignored_chats?.find(ignored => {
+            const id = ignored.chatId.replace(/\D/g, '');
+            if ((id == phone || id == contact) && ignored.ignoreUntil >= Date.now()) return true;
+        });
+        if (tempIgnored) return true;
     }
 }
 
