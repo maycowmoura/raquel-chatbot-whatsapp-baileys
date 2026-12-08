@@ -6,7 +6,7 @@
 // basta alterar UMA linha em conector.js.
 // =============================================================================
 const api = require('./conector.js');
-const startWebhook = require('./webhook.js')();
+const startWebhook = require('./webhook.js');
 const readline = require('readline');
 const { SHOULD_DELETE_CACHE, MAX_RECONNECTIONS_PER_HOUR } = require('./config.js');
 
