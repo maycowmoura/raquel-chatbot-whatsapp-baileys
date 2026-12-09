@@ -56,7 +56,7 @@ else
 fi
 
 # 4. Instala o Chromium se o adapter ativo for whatsapp-web.js
-if sed -n '/^[[:space:]]*module\.exports/p' conector.js | grep -Fq "require('./whatsapp-web.js')"; then
+if grep -q "USE_BAILEYS = false" src/config.ts; then
     echo -e "\n${AMARELO}[4/6] Instalando Chromium para o whatsapp-web.js...${NC}"
     pkg install -y x11-repo
     pkg update -y
@@ -92,6 +92,6 @@ echo -e "   • Comando:  ${VERDE}ssh -p 8022 ${USUARIO}@${IP_LOCAL}${NC}"
 
 echo -e "\n📱 ${AZUL}Próximos passos:${NC}"
 echo -e "   1. Puxe a barra de notificações do Android e garanta que o ${AMARELO}Wake Lock${NC} está ativo."
-echo -e "   2. Rode ${VERDE}cd ~/bot-baileys && node index.js${NC}, digite o número e vincule o aparelho com o código mostrado."
+echo -e "   2. Rode ${VERDE}cd ~/bot-zap && npm run build && node dist/index.js${NC}, digite o número e vincule o aparelho com o código mostrado."
 echo -e "   3. Depois de conectar, aperte ${AMARELO}Ctrl+C${NC} e rode:"
-echo -e "      ${VERDE}pm2 start index.js --name raquel-whatsapp-bot && pm2 save${NC}\n"
+echo -e "      ${VERDE}pm2 start dist/index.js --name raquel-whatsapp-bot && pm2 save${NC}\n"

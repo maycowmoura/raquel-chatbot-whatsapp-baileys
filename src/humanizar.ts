@@ -1,19 +1,20 @@
-const api = require('./conector.js');
+import { api } from './conector';
+import type { MessageQueue } from './fila';
 
-function randomBetween(min, max) {
+function randomBetween(min: number, max: number): number {
     return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
-// Processes one sender's accumulated queue, requests an AI reply, marks the
-// messages as read, and sends the reply.
-async function processMessages({ jid, connection, contact, messages, texts }) {
+// Processa a fila acumulada de um remetente: pede a resposta à IA, marca as
+// mensagens como lidas e envia a resposta.
+export async function processMessages({ jid, connection, contact, messages, texts }: MessageQueue): Promise<void> {
     if (texts.length === 0) {
         console.log(`Mensagens ignoradas de ${jid} (sem texto)`);
         return;
     }
 
     const messageText = texts.join('\n');
-    console.log(`📩 Fila de ${jid}: ${messages.length} mensagem(ns) | Conteúdo: ${messageText}`);
+    console.log(`📩 Fila de ${contact}: ${messages.length} mensagem(ns) | Conteúdo: ${messageText}`);
     console.log('Carregando resposta da IA...');
     // return;
 
@@ -21,17 +22,17 @@ async function processMessages({ jid, connection, contact, messages, texts }) {
     const responseData = await response.json();
     const replyText = responseData.reply;
 
-    if(responseData.success && !replyText){
+    if (responseData.success && !replyText) {
         console.log(responseData.response);
         return;
     }
 
-    if(!responseData.success){
+    if (!responseData.success) {
         console.log(`Erro ao obter resposta da IA: ${responseData.response}`);
         return;
     }
 
-    console.log(`Resposta da IA: ${replyText}`);
+    console.log(`Resposta da IA: ${replyText.replace('\n\n', '\n>')}`);
 
     await api.markAsRead(connection, messages); // Marca todas como lidas
     await api.wait(randomBetween(500, 2000));
@@ -43,5 +44,3 @@ async function processMessages({ jid, connection, contact, messages, texts }) {
     await api.stopTyping(connection, jid);
     await api.sendMessage(connection, jid, replyText/*, { quoting: messages[0] }*/);
 }
-
-module.exports = { processMessages };

@@ -1,9 +1,11 @@
-// Extracts a contact and text from a message already normalized by an adapter.
-// The shape is shared by baileys.js and whatsapp-web.js; see API_WHATSAPP.md.
-const { getContactName } = require('./agenda.js');
+// Extrai contato e texto de uma mensagem já normalizada por um adapter.
+// O formato é o mesmo para baileys.ts e whatsapp-web.ts; ver API_WHATSAPP.md.
 
-function parseMessage(message) {
-    const contact = getContactName(message.sender) || message.sender?.split('@')[0] || message.jid?.split('@')[0];
+import { getContactName } from './agenda';
+import type { NormalizedMessage } from './types';
+
+export function parseMessage(message: NormalizedMessage): { contact: string; text: string } {
+    const contact = getContactName(message.sender) || message.sender.split('@')[0] || message.jid.split('@')[0];
 
     console.log(`👤 : ${contact}`);
 
@@ -41,5 +43,3 @@ function parseMessage(message) {
 
     return { contact, text: finalMessage };
 }
-
-module.exports = { parseMessage };

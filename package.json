@@ -2,9 +2,13 @@
   "name": "bot-baileys",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "dist/index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "tsc",
+    "start": "tsx src/index.ts",
+    "dev": "tsx src/index.ts",
+    "preview": "node dist/index.js",
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [],
   "type": "commonjs",
@@ -13,5 +17,10 @@
     "pino": "^10.4.0",
     "qrcode-terminal": "^0.12.0",
     "whatsapp-web.js": "^1.34.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.2"
   }
 }

@@ -1,25 +1,25 @@
 // =============================================================================
-// index.js — Ponto de entrada do bot
+// index.ts — Ponto de entrada do bot
 // =============================================================================
 // Este arquivo NÃO conhece nenhuma biblioteca de WhatsApp. Tudo passa pela
-// API padronizada do conector.js. Para trocar Baileys <-> whatsapp-web.js
-// basta alterar UMA linha em conector.js.
+// API padronizada do conector (api). Para trocar Baileys <-> whatsapp-web.js
+// altere USE_BAILEYS em config.ts.
 // =============================================================================
-const api = require('./conector.js');
-const startWebhook = require('./webhook.js');
-const readline = require('readline');
-const { SHOULD_DELETE_CACHE, MAX_RECONNECTIONS_PER_HOUR } = require('./config.js');
 
+import readline from 'readline';
+import { generate as generateQrCode } from 'qrcode-terminal';
+import { contactAgenda, processHistory, updateContactList } from './agenda';
+import { api } from './conector';
+import { MAX_RECONNECTIONS_PER_HOUR } from './config';
+import { parseMessage } from './comandos';
+import { enqueue } from './fila';
+import { startWebhook } from './webhook';
 
-if (SHOULD_DELETE_CACHE) delete require.cache[require.resolve('./agenda.js')];
-const agenda = require('./agenda.js');
-const { fstat } = require('fs');
-
-let currentConnection = null;
+let currentConnection: unknown = null;
 let lastRetry = Date.now();
 
 // Pergunta o número no terminal pra gerar o código de pareamento (DDI 55 fixo)
-function askForPhoneNumber() {
+function askForPhoneNumber(): Promise<string> {
     const readlineInterface = readline.createInterface({ input: process.stdin, output: process.stdout });
     return new Promise(resolve => {
         readlineInterface.question('📱 Pareamento sem QR Code. Digite o número (apenas DDD + número): ', response => {
@@ -34,7 +34,7 @@ function askForPhoneNumber() {
     });
 }
 
-async function startBot(reconnections = MAX_RECONNECTIONS_PER_HOUR) {
+async function startBot(reconnections = MAX_RECONNECTIONS_PER_HOUR): Promise<void> {
     if (reconnections <= 0) {
         // se o ultimo retry foi há mais de 1h, então zera os retries
         if (Date.now() - lastRetry > 60 * 60 * 1000) {
@@ -72,7 +72,7 @@ async function startBot(reconnections = MAX_RECONNECTIONS_PER_HOUR) {
             qr: (qrCode) => {
                 console.log('\n📱 Escaneie o QR Code abaixo no celular:');
                 try {
-                    require('qrcode-terminal').generate(qrCode, { small: true });
+                    generateQrCode(qrCode, { small: true });
                 } catch {
                     console.log(qrCode);
                 }
@@ -84,36 +84,24 @@ async function startBot(reconnections = MAX_RECONNECTIONS_PER_HOUR) {
                 console.log('📲 No celular: Aparelhos conectados → Conectar aparelho → Conectar com número de telefone\n');
             },
 
-            // Delega contatos e histórico para agenda.js
-            history: agenda.processHistory,
+            // Delega contatos e histórico para agenda.ts
+            history: processHistory,
             contacts: (contactList) => {
-                if (agenda.updateContactList(contactList)) {
-                    console.log(`📒 Agenda atualizada (${Object.keys(agenda.contactAgenda).length} contatos).`);
+                if (updateContactList(contactList)) {
+                    console.log(`📒 Agenda atualizada (${Object.keys(contactAgenda).length} contatos).`);
                 }
             },
 
-            // Delega mensagens para comandos.js (parse) e fila.js com hot-reload
+            // Delega mensagens para comandos.ts (parse) e fila.ts
             messages: async (incomingMessages) => {
-                let commands, messageQueue;
-                try {
-                    if (SHOULD_DELETE_CACHE) delete require.cache[require.resolve('./humanizar.js')];
-                    if (SHOULD_DELETE_CACHE) delete require.cache[require.resolve('./fila.js')];
-                    if (SHOULD_DELETE_CACHE) delete require.cache[require.resolve('./comandos.js')];
-                    commands = require('./comandos.js');
-                    messageQueue = require('./fila.js');
-                } catch (syntaxError) {
-                    console.error('❌ Erro de sintaxe ao recarregar módulos:', syntaxError.message);
-                    return;
-                }
-
                 for (const message of incomingMessages) {
                     try {
                         // Defesa adicional: adapters devem filtrar ecos enviados pelo próprio bot.
-                        if (message.fromMe || message.text.trim() === '') continue;
+                        if (message.fromMe) continue;
                         if (message.jid.endsWith('@g.us')) continue; // grupo
                         if (!message.isRealtime) continue;
-                        const { contact, text } = commands.parseMessage(message);
-                        messageQueue.enqueue(connection, message, contact, text);
+                        const { contact, text } = parseMessage(message);
+                        enqueue(connection, message, contact, text);
                     } catch (executionError) {
                         console.error('⚠️ Erro ao enfileirar mensagem:', executionError.message);
                     }
@@ -130,6 +118,5 @@ process.on('SIGINT', () => {
     api.disconnect(currentConnection);
     setTimeout(() => process.exit(0), 1000);
 });
-
 
 startBot();

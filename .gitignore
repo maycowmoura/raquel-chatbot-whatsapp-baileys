@@ -1,5 +1,9 @@
 node_modules/
+dist/
 baileys/
 whatsappjs/
 .wwebjs_cache/
 global_storage,json
+agenda-baileys.json
+agenda-whatsappwebjs.json
+*.rar

@@ -1,23 +1,22 @@
 // =============================================================================
-// webhook.js — Recebe POST e salva o corpo em global.WEBHOOK_DATA
+// webhook.ts — Recebe POST e guarda o corpo no storage (global_storage.json)
 // =============================================================================
-// Sobe junto com o index.js, independente da conexão do WhatsApp.
-// Outros arquivos leem o payload com: global.GLOBAL_STORAGE
+// Sobe junto com o index.ts, independente da conexão do WhatsApp.
+// Outros arquivos leem o payload com getStorage() (ver storage.ts).
 //
 // Variáveis de ambiente (opcionais):
 //   WEBHOOK_PORT  -> porta (padrão 3000). Se já houver algo na porta, use outra.
-//   WEBHOOK_TOKEN -> se definido, exige "Authorization: Bearer <token>"
+//   WEBHOOK_TOKEN -> a checagem do token está DESATIVADA (como no JS original).
 // =============================================================================
 
-const http = require('http');
-const fs = require('fs');
+import http from 'http';
+import { setStorage, type StoredPayload } from './storage';
 
-module.exports = function startWebhook() {
+export function startWebhook(): http.Server {
     const port = Number(process.env.WEBHOOK_PORT || 3000);
-    const token = process.env.WEBHOOK_TOKEN || '';
 
     const server = http.createServer((req, res) => {
-        const { pathname } = new URL(req.url, 'http://localhost');
+        const { pathname } = new URL(req.url || '', 'http://localhost');
 
         if (pathname !== '/webhook') {
             res.writeHead(404);
@@ -29,27 +28,16 @@ module.exports = function startWebhook() {
             return res.end();
         }
 
-        if (token && req.headers.authorization !== `Bearer ${token}`) {
-            // res.writeHead(401);
-            // return res.end();
-        }
-
         let raw = '';
         req.on('data', chunk => { raw += chunk; });
         req.on('end', () => {
-            let body = raw;
+            // corpo que não é JSON fica guardado como string bruta
+            let body: StoredPayload = raw;
             try {
                 body = JSON.parse(raw);
-            } catch {
-                // corpo não é JSON: guarda como string
-            }
+            } catch { /* não é JSON */ }
 
-            global.GLOBAL_STORAGE = body;
-            try {
-                fs.writeFileSync('global_storage.json', JSON.stringify(body, null, 2), 'utf-8');
-            } catch (error) {
-                console.error('⚠️ Erro ao salvar global_storage.json:', error.message);
-            }
+            setStorage(body);
             console.log('📩 Webhook recebido:', body);
 
             res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -67,17 +55,8 @@ module.exports = function startWebhook() {
     });
 
     return server;
-};
-
-
-global.GLOBAL_STORAGE = (() => {
-    try {
-        return JSON.parse(fs.readFileSync('global_storage.json', 'utf-8'));
-    } catch {
-        return {};
-    }
-})()
+}
 
 // Dois avisos que não são "firula" e vão te quebrar na VPS:
 // - Abrir TCP 3000 na Security List da VCN e no firewall da instância (Ubuntu da Oracle bloqueia por iptables por padrão).
-// - Rodar node index.js uma vez fora do PM2 pra parear, porque sob PM2 não existe stdin.
+// - Rodar o bot uma vez fora do PM2 pra parear, porque sob PM2 não existe stdin.

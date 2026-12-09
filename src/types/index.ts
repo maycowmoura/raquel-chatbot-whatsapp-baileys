@@ -1,0 +1,93 @@
+// =============================================================================
+// Tipos compartilhados por todo o projeto
+// =============================================================================
+// `NormalizedMessage` é o formato que OS DOIS adapters produzem — ver
+// API_WHATSAPP.md. O resto é o contrato entre index.ts e os adapters.
+// =============================================================================
+
+/** Tipo de conteúdo de uma mensagem normalizada. */
+export type MediaType =
+    | 'texto'
+    | 'audio'
+    | 'imagem'
+    | 'video'
+    | 'documento'
+    | 'figurinha'
+    | 'outro';
+
+/** Mensagem normalizada: os adapters transformam a mensagem nativa nestes campos. */
+export interface NormalizedMessage {
+    id: string;
+    /** Mensagem nativa da biblioteca (Baileys ou whatsapp-web.js). */
+    raw: unknown;
+    jid: string;
+    sender: string;
+    fromMe: boolean;
+    name: string;
+    text: string;
+    caption: string | null;
+    type: MediaType;
+    /** Mídia em data URL (`data:...;base64,...`), quando aplicável. */
+    media: string | null;
+    /** Tamanho da mídia em bytes, quando aplicável. */
+    mediaSize: number | null;
+    /** true apenas para mensagens em tempo real (ignora backlog). */
+    isRealtime: boolean;
+    timestamp: number;
+}
+
+/** Contato normalizado vindo dos adapters. */
+export interface Contact {
+    jid: string;
+    name: string;
+}
+
+/** Payload do evento `history`. */
+export interface HistoryPayload {
+    contacts: Contact[];
+    chats: number;
+    progress: number | null;
+    complete: boolean;
+}
+
+/** Informação passada no evento `disconnected`. */
+export interface DisconnectInfo {
+    reason: string;
+    code?: number;
+    /** true quando a sessão foi encerrada/bloqueada (não deve reconectar). */
+    ended: boolean;
+}
+
+/** Eventos que um adapter pode emitir — ver API_WHATSAPP.md. */
+export interface ConnectorEvents {
+    connecting?(): void;
+    connected?(): void;
+    disconnected?(info: DisconnectInfo): void;
+    qr?(qrCode: string): void;
+    pairingCode?(code: string): void;
+    history?(payload: HistoryPayload): void;
+    contacts?(contacts: Contact[]): void;
+    messages?(messages: NormalizedMessage[]): void | Promise<void>;
+    backlog?(messages: NormalizedMessage[]): void | Promise<void>;
+}
+
+/** Opções de `connect`. */
+export interface ConnectOptions {
+    /** Chamado só quando a sessão ainda não está pareada; devolve o nº internacional (ex: 5511999999999). */
+    requestPhoneNumber?: () => string | Promise<string>;
+    events?: ConnectorEvents;
+}
+
+/**
+ * Contrato que todo adapter implementa (baileys.ts / whatsapp-web.ts).
+ * `connection` é opaco: cada adapter sabe o que fazer com ele.
+ */
+export interface Connector {
+    connect(options: ConnectOptions): Promise<unknown>;
+    sendMessage(connection: unknown, jid: string, text: string, options?: { quoting?: NormalizedMessage }): Promise<unknown>;
+    markAsRead(connection: unknown, messages: NormalizedMessage[]): Promise<void>;
+    startTyping(connection: unknown, jid: string): Promise<void>;
+    stopTyping(connection: unknown, jid: string): Promise<void>;
+    wait(ms: number): Promise<void>;
+    disconnect(connection: unknown): void | Promise<void>;
+}

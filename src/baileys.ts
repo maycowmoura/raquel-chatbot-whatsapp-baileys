@@ -1,33 +1,38 @@
 // =============================================================================
-// baileys.js — Adapter do Baileys para a API padronizada de WhatsApp
+// baileys.ts — Adapter do Baileys para a API padronizada de WhatsApp
 // =============================================================================
-// Este arquivo é UM DOS DOIS adapters (o outro é whatsappjs.js).
+// Este arquivo é UM DOS DOIS adapters (o outro é whatsapp-web.ts).
 // Ele esconde TODA a API do Baileys atrás do contrato documentado em
-// API_WHATSAPP.md. Para trocar de biblioteca basta alterar conector.js.
+// API_WHATSAPP.md. Para trocar de biblioteca basta alterar config.ts.
 // =============================================================================
 
-const {
-    default: makeWASocket,
-    useMultiFileAuthState,
-    DisconnectReason,
-    fetchLatestWaWebVersion,
+import makeWASocket, {
     Browsers,
-    getContentType,
+    DisconnectReason,
     delay,
-    downloadMediaMessage
-} = require('baileys');
-const pino = require('pino');
+    downloadMediaMessage,
+    fetchLatestWaWebVersion,
+    getContentType,
+    proto,
+    useMultiFileAuthState
+} from 'baileys';
+import type { WAMessage, WAMessageKey } from 'baileys';
+import pino from 'pino';
+import path from 'path';
+import { PROJECT_ROOT } from './paths';
+import type { BaileysSocket, ProtobufSize } from './types/baileys';
+import type { ConnectOptions, Contact, MediaType, NormalizedMessage } from './types';
 
 const BLOCKED_JIDS = ['status@broadcast', '0@c.us'];
-const SESSION_DIRECTORY = 'baileys/auth_info';
+const SESSION_DIRECTORY = path.join(PROJECT_ROOT, 'baileys', 'auth_info');
 
 // -----------------------------------------------------------------------------
 // Normalização de mensagens -> formato comum do projeto
 // -----------------------------------------------------------------------------
-// { id, key, jid, sender, fromMe, name, text, caption, type, raw }
 // tipo ∈ texto | audio | imagem | video | documento | figurinha | outro
 // -----------------------------------------------------------------------------
-const MEDIA_TYPES = {
+
+const MEDIA_TYPES: Record<string, MediaType> = {
     audioMessage: 'audio',
     imageMessage: 'imagem',
     videoMessage: 'video',
@@ -44,11 +49,18 @@ const TEXT_TYPES = [
     'templateButtonReplyMessage'
 ];
 
-async function normalizeMessage(rawMessage, upcomingType) {
-    const content = rawMessage.message || {};
-    const rawType = getContentType(content);
+/** Tamanho de mídia do protobuf chega como number ou Long. */
+function toMediaSize(value: ProtobufSize): number | null {
+    if (value == null) return null;
+    if (typeof value === 'number') return value;
+    return value.toNumber();
+}
 
-    let type = 'outro';
+async function normalizeMessage(rawMessage: WAMessage, upcomingType: string): Promise<NormalizedMessage> {
+    const content: proto.IMessage = rawMessage.message ?? {};
+    const rawType = getContentType(content) ?? '';
+
+    let type: MediaType = 'outro';
     if (TEXT_TYPES.includes(rawType)) type = 'texto';
     else if (MEDIA_TYPES[rawType]) type = MEDIA_TYPES[rawType];
 
@@ -59,45 +71,42 @@ async function normalizeMessage(rawMessage, upcomingType) {
         || content.templateButtonReplyMessage?.selectedDisplayText
         || '';
 
-    let caption = null;
-    let mimetype = null;
-    let mediaSize = null;
+    let caption: string | null = null;
+    let mimetype: string | null = null;
+    let mediaSize: number | null = null;
 
     if (type === 'imagem') {
         caption = content.imageMessage?.caption || null;
-        mimetype = content.imageMessage?.mimetype;
-        mediaSize = content.imageMessage?.fileLength;
+        mimetype = content.imageMessage?.mimetype ?? null;
+        mediaSize = toMediaSize(content.imageMessage?.fileLength);
     } else if (type === 'video') {
         caption = content.videoMessage?.caption || null;
-        mimetype = content.videoMessage?.mimetype;
-        mediaSize = content.videoMessage?.fileLength;
+        mimetype = content.videoMessage?.mimetype ?? null;
+        mediaSize = toMediaSize(content.videoMessage?.fileLength);
     } else if (type === 'documento') {
-        const document = content.documentMessage
-        || content.documentWithCaptionMessage?.message?.documentMessage;
-        caption = document?.fileName || null;
-        mimetype = content.documentMessage?.mimetype;
-        mediaSize = content.documentMessage?.fileLength;
+        const document = content.documentMessage || content.documentWithCaptionMessage?.message?.documentMessage;
+        caption = document?.caption && document?.fileName ? `${document.caption} (${document.fileName})` : null;
+        mimetype = content.documentMessage?.mimetype ?? null;
+        mediaSize = toMediaSize(content.documentMessage?.fileLength);
     }
 
-
-    let media = null;
+    let media: string | null = null;
     if (['audio', 'imagem', 'documento'].includes(type)) {
-        const buffer = await downloadMediaMessage(rawMessage, 'buffer');
-        const base64 = buffer.toString('base64');
-        media = `data:${mimetype};base64,${base64}`;
+        const buffer = await downloadMediaMessage(rawMessage, 'buffer', {});
+        media = `data:${mimetype};base64,${buffer.toString('base64')}`;
     }
-
 
     const rawTimestamp = rawMessage.messageTimestamp;
-    const timestampSeconds = typeof rawTimestamp?.toNumber === 'function'
+    const timestampSeconds = typeof rawTimestamp === 'object' && rawTimestamp !== null
+        && typeof rawTimestamp.toNumber === 'function'
         ? rawTimestamp.toNumber()
         : Number(rawTimestamp || 0);
 
     return {
-        id: rawMessage.key.id,
-        key: rawMessage.key,
-        jid: rawMessage.key.remoteJid,
-        sender: rawMessage.key.remoteJidAlt || rawMessage.key.participant || rawMessage.key.remoteJid,
+        id: rawMessage.key.id ?? '',
+        raw: rawMessage,
+        jid: rawMessage.key.remoteJid ?? '',
+        sender: rawMessage.key.remoteJidAlt || rawMessage.key.participant || rawMessage.key.remoteJid || '',
         fromMe: !!rawMessage.key.fromMe,
         name: rawMessage.pushName || 'Contato',
         text,
@@ -105,15 +114,21 @@ async function normalizeMessage(rawMessage, upcomingType) {
         type,
         media,
         mediaSize,
-        isRealtime: upcomingType == 'notify',
-        timestamp: timestampSeconds * 1000,
-        raw: rawMessage
+        isRealtime: upcomingType === 'notify',
+        timestamp: timestampSeconds * 1000
     };
 }
 
-function normalizeContacts(items) {
+/** Contato do Baileys -> contato normalizado do projeto. */
+interface BaileysContact {
+    id?: string;
+    name?: string | null;
+    notify?: string | null;
+}
+
+function normalizeContacts(items: BaileysContact[] | undefined): Contact[] {
     return (items || []).map(contact => ({
-        jid: contact.id,
+        jid: contact.id ?? '',
         name: contact.name || contact.notify || ''
     }));
 }
@@ -124,13 +139,11 @@ function normalizeContacts(items) {
 
 /**
  * Abre a sessão e conecta.
- * @param {object} options
- * @param {Function} [options.requestPhoneNumber] chamado só se precisar parear;
- *                                       deve devolver o nº internacional (ex: 5511999999999)
- * @param {object} [options.events]     ver API_WHATSAPP.md
- * @returns {Promise<object>} connection (objeto opaco)
+ * - `requestPhoneNumber` é chamado só se precisar parear; deve devolver o nº
+ *   internacional (ex: 5511999999999).
+ * - `events` segue o contrato de API_WHATSAPP.md.
  */
-async function connect({ requestPhoneNumber, events = {} }) {
+export async function connect({ requestPhoneNumber, events = {} }: ConnectOptions): Promise<BaileysSocket> {
     console.log('🔄 Baileys: Carregando sessão local...');
     const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIRECTORY);
 
@@ -144,8 +157,8 @@ async function connect({ requestPhoneNumber, events = {} }) {
     }
 
     // Sessão nova: deixa o app pedir o número no terminal
-    let pairingNumber = null;
-    if (!state.creds.registered && typeof requestPhoneNumber === 'function') {
+    let pairingNumber: string | null = null;
+    if (!state.creds.registered && requestPhoneNumber) {
         pairingNumber = await requestPhoneNumber();
     }
 
@@ -186,7 +199,8 @@ async function connect({ requestPhoneNumber, events = {} }) {
         if (connection === 'connecting') {
             events.connecting?.();
         } else if (connection === 'close') {
-            const statusCode = lastDisconnect?.error?.output?.statusCode;
+            const statusCode = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)
+                ?.output?.statusCode;
             const reason = lastDisconnect?.error?.message || 'Desconhecido';
             const ended = statusCode === DisconnectReason.loggedOut || statusCode === 403;
             events.disconnected?.({
@@ -202,7 +216,7 @@ async function connect({ requestPhoneNumber, events = {} }) {
     // Histórico de conversas e contatos
     if (events.history) {
         socket.ev.on('messaging-history.set', ({ contacts, chats, progress, isLatest }) => {
-            events.history({
+            events.history?.({
                 contacts: normalizeContacts(contacts),
                 chats: chats?.length || 0,
                 progress: progress ?? null,
@@ -211,7 +225,8 @@ async function connect({ requestPhoneNumber, events = {} }) {
         });
     }
 
-    const emitContacts = (contactList) => events.contacts?.(normalizeContacts(contactList));
+    const emitContacts = (contactList: Parameters<typeof normalizeContacts>[0]) =>
+        events.contacts?.(normalizeContacts(contactList));
     socket.ev.on('contacts.upsert', emitContacts);
     socket.ev.on('contacts.update', emitContacts);
 
@@ -219,15 +234,16 @@ async function connect({ requestPhoneNumber, events = {} }) {
     socket.ev.on('messages.upsert', async ({ messages, type }) => {
         if (type !== 'notify' && type !== 'append') return;
 
-        const normalizedMessages = [];
+        const normalizedMessages: NormalizedMessage[] = [];
         for (const incomingMessage of messages) {
-            if (!incomingMessage.message || BLOCKED_JIDS.includes(incomingMessage.key.remoteJid)) continue;
+            const jid = incomingMessage.key.remoteJid;
+            if (!incomingMessage.message || !jid || BLOCKED_JIDS.includes(jid)) continue;
             normalizedMessages.push(await normalizeMessage(incomingMessage, type));
         }
         if (normalizedMessages.length) {
-            if (type == 'notify') {
+            if (type === 'notify') {
                 await events.messages?.(normalizedMessages);
-            } else if (type == 'append') {
+            } else if (type === 'append') {
                 await events.backlog?.(normalizedMessages);
             }
         }
@@ -237,39 +253,46 @@ async function connect({ requestPhoneNumber, events = {} }) {
 }
 
 /** Envia uma mensagem de texto. `quoting` é uma mensagem normalizada. */
-async function sendMessage(connection, jid, text, { quoting } = {}) {
-    const options = quoting ? { quoted: quoting.raw || quoting } : {};
-    return connection.sendMessage(jid, { text }, options);
+export async function sendMessage(
+    connection: unknown,
+    jid: string,
+    text: string,
+    { quoting }: { quoting?: NormalizedMessage } = {}
+): Promise<unknown> {
+    const socket = connection as BaileysSocket;
+    const options = quoting ? { quoted: quoting.raw as WAMessage } : {};
+    return socket.sendMessage(jid, { text }, options);
 }
 
 /** Marca como lidas as mensagens normalizadas recebidas. */
-async function markAsRead(connection, messages) {
-    const keys = (messages || []).map(message => message.key).filter(Boolean);
-    if (keys.length) await connection.readMessages(keys);
+export async function markAsRead(connection: unknown, messages: NormalizedMessage[]): Promise<void> {
+    const socket = connection as BaileysSocket;
+    const keys = messages
+        .map(message => (message.raw as WAMessage).key)
+        .filter((key): key is WAMessageKey => !!key);
+    if (keys.length) await socket.readMessages(keys);
 }
 
 /** Informa ao WhatsApp que o bot está digitando no chat. */
-async function startTyping(connection, jid) {
-    await connection.sendPresenceUpdate('composing', jid);
+export async function startTyping(connection: unknown, jid: string): Promise<void> {
+    await (connection as BaileysSocket).sendPresenceUpdate('composing', jid);
 }
 
 /** Encerra o indicador de digitação no chat. */
-async function stopTyping(connection, jid) {
-    await connection.sendPresenceUpdate('paused', jid);
+export async function stopTyping(connection: unknown, jid: string): Promise<void> {
+    await (connection as BaileysSocket).sendPresenceUpdate('paused', jid);
 }
 
 /** Espera `ms` milissegundos. */
-function wait(ms) {
+export function wait(ms: number): Promise<void> {
     return delay(ms);
 }
 
 /** Encerra a conexão de forma limpa. */
-async function disconnect(connection) {
+export async function disconnect(connection: unknown): Promise<void> {
     try {
-        connection?.end?.(undefined);
+        (connection as BaileysSocket)?.end?.(undefined);
     } catch (error) {
         console.error('⚠️ Erro ao encerrar conexão:', error.message);
     }
 }
-
-module.exports = { connect, sendMessage, markAsRead, startTyping, stopTyping, wait, disconnect };

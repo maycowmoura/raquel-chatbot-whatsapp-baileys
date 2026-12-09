@@ -1,9 +1,9 @@
 // =============================================================================
-// whatsappjs.js — Adapter do whatsapp-web.js para a API padronizada
+// whatsapp-web.ts — Adapter do whatsapp-web.js para a API padronizada
 // =============================================================================
-// Este arquivo é UM DOS DOIS adapters (o outro é baileys.js).
+// Este arquivo é UM DOS DOIS adapters (o outro é baileys.ts).
 // Ele esconde TODA a API do whatsapp-web.js atrás do contrato documentado em
-// API_WHATSAPP.md. Para trocar de biblioteca basta alterar conector.js.
+// API_WHATSAPP.md. Para trocar de biblioteca basta alterar config.ts.
 //
 // Requer um navegador Chromium/Chrome:
 //   • Windows  -> detecta automático o Chrome instalado
@@ -11,23 +11,33 @@
 //   • manual   -> exporte PUPPETEER_EXECUTABLE_PATH=/caminho/do/navegador
 //                 e/ou PUPPETEER_EXTRA_ARGS="--flags extras"
 // =============================================================================
-const { Client, LocalAuth, Events } = require('whatsapp-web.js');
-const fs = require('fs');
-const path = require('path');
-const { shouldIgnoreContact, getContactName } = require('./agenda');
+
+import { Client, Events, LocalAuth, MessageTypes } from 'whatsapp-web.js';
+import type { Contact as WWebJsContact, Message } from 'whatsapp-web.js';
+import fs from 'fs';
+import path from 'path';
+import { getContactName, shouldIgnoreContact } from './agenda';
+import { PROJECT_ROOT } from './paths';
+import type { LidMap, WWebJsConnection } from './types/whatsappjs';
+import type { ConnectOptions, Contact, MediaType, NormalizedMessage } from './types';
 
 const BACKLOG_MAX_MESSAGES_LOAD = 10;
 const BLOCKED_JIDS = ['status@broadcast', '0@c.us', '13135550002@c.us'];
-const SESSION_DIRECTORY = path.join(__dirname, 'whatsappjs');
+const SESSION_DIRECTORY = path.join(PROJECT_ROOT, 'whatsappjs');
 const SESSION_READY_MARKER = path.join(SESSION_DIRECTORY, '.authenticated');
 
 // Motivos de desconexão que NÃO devem gerar reconexão automática
 const FINAL_DISCONNECT_REASONS = ['LOGOUT', 'TOS_BLOCK', 'SMB_TOS_BLOCK', 'PROXYBLOCK', 'DEPRECATED_VERSION'];
 
+// Janelas de conexão usadas para filtrar o backlog ao reconectar.
+let connectedAt = 0;
+let disconnectedAt = 0;
+
 // -----------------------------------------------------------------------------
 // Resolução automática do navegador
 // -----------------------------------------------------------------------------
-function detectAndroid() {
+
+function detectAndroid(): boolean {
     return Boolean(
         process.env.TERMUX_VERSION
         || (process.env.PREFIX || '').includes('com.termux')
@@ -37,7 +47,7 @@ function detectAndroid() {
     );
 }
 
-function firstExisting(paths) {
+function firstExisting(paths: Array<string | undefined>): string | undefined {
     for (const browserPath of paths) {
         try {
             if (browserPath && fs.existsSync(browserPath)) return browserPath;
@@ -46,7 +56,12 @@ function firstExisting(paths) {
     return undefined;
 }
 
-function resolveBrowser() {
+interface BrowserResolution {
+    browserPath: string | undefined;
+    android: boolean;
+}
+
+function resolveBrowser(): BrowserResolution {
     const android = detectAndroid();
 
     // 1. Variável de ambiente sempre vence
@@ -56,9 +71,10 @@ function resolveBrowser() {
 
     // 2. Windows: Chrome do sistema (e Edge como último recurso)
     if (process.platform === 'win32') {
-        const baseDirectories = [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean);
-        const chrome = baseDirectories.map(baseDirectory => path.join(baseDirectory, 'Google', 'Chrome', 'Application', 'chrome.exe'));
-        const edge = baseDirectories.map(baseDirectory => path.join(baseDirectory, 'Microsoft', 'Edge', 'Application', 'msedge.exe'));
+        const baseDirectories = [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA]
+            .filter((directory): directory is string => Boolean(directory));
+        const chrome = baseDirectories.map(directory => path.join(directory, 'Google', 'Chrome', 'Application', 'chrome.exe'));
+        const edge = baseDirectories.map(directory => path.join(directory, 'Microsoft', 'Edge', 'Application', 'msedge.exe'));
         return { browserPath: firstExisting([...chrome, ...edge]), android };
     }
 
@@ -92,16 +108,10 @@ function resolveBrowser() {
 // -----------------------------------------------------------------------------
 // Normalização -> formato comum do projeto
 // -----------------------------------------------------------------------------
-// { id, key, jid, sender, fromMe, name, text, caption, type, raw }
 // tipo ∈ texto | audio | imagem | video | documento | figurinha | outro
 // -----------------------------------------------------------------------------
-function idToText(id) {
-    if (!id) return '';
-    if (typeof id === 'string') return id;
-    return id._serialized || id.$1 || id.id || '';
-}
 
-const MEDIA_TYPES = {
+const MEDIA_TYPES: Record<string, MediaType> = {
     ptt: 'audio',
     audio: 'audio',
     image: 'imagem',
@@ -110,24 +120,37 @@ const MEDIA_TYPES = {
     sticker: 'figurinha'
 };
 
+// `_data` é campo interno da lib (não exposto na tipagem oficial).
+interface MessageInternals {
+    _data?: { notifyName?: string; pushname?: string; fileName?: string };
+}
+
 // -----------------------------------------------------------------------------
 // LID -> número real (@c.us)
 // Mensagens podem chegar como 123@lid, mas a agenda salva 5511...@c.us.
 // Resolvemos e guardamos no arquivo para não consultar toda hora.
 // -----------------------------------------------------------------------------
-const LID_MAP_FILE = path.join(SESSION_DIRECTORY, 'lid-map.json');
-let lidMap;
-try { lidMap = JSON.parse(fs.readFileSync(LID_MAP_FILE, 'utf-8')); } catch { lidMap = {}; }
 
-function saveLid(lid, phone) {
+const LID_MAP_FILE = path.join(SESSION_DIRECTORY, 'lid-map.json');
+const lidMap: LidMap = loadLidMap();
+
+function loadLidMap(): LidMap {
+    try {
+        return JSON.parse(fs.readFileSync(LID_MAP_FILE, 'utf-8'));
+    } catch {
+        return {};
+    }
+}
+
+function saveLid(lid: string, phone: string): void {
     if (lidMap[lid] === phone) return;
     lidMap[lid] = phone;
     fs.mkdirSync(SESSION_DIRECTORY, { recursive: true });
     fs.writeFileSync(LID_MAP_FILE, JSON.stringify(lidMap, null, 2));
 }
 
-async function resolveJid(jid, client) {
-    if(jid.endsWith('@c.us') || !jid.endsWith('@lid')) return jid;
+async function resolveJid(jid: string, client: WWebJsConnection): Promise<string> {
+    if (jid.endsWith('@c.us') || !jid.endsWith('@lid')) return jid;
     if (lidMap[jid]) return lidMap[jid];
 
     try {
@@ -142,76 +165,79 @@ async function resolveJid(jid, client) {
     return jid;
 }
 
-async function normalizeContacts(items) {
-    const contacts = {};
-    for (const contact of Array.from(items) || []) {
-        const jid = await resolveJid(contact.id._serialized || contact.id.user + contact.id.server);
+async function normalizeContacts(items: WWebJsContact[], client: WWebJsConnection): Promise<Contact[]> {
+    const contacts: Record<string, string> = {};
+    for (const contact of Array.from(items)) {
+        const jid = await resolveJid(contact.id._serialized || contact.id.user + contact.id.server, client);
         if (!jid) continue;
-        const name = getContactName(jid) || contact.name;
-        contacts[jid] = name;
+        contacts[jid] = getContactName(jid) || contact.name || '';
     }
-    return Object.entries(contacts).map(([jid, name]) => ({jid, name}));
+    return Object.entries(contacts).map(([jid, name]) => ({ jid, name }));
 }
 
-async function normalizeMessage(incomingMessage, client, isBacklog = false) {
-    const type = incomingMessage.type === 'chat' ? 'texto' : (MEDIA_TYPES[incomingMessage.type] || 'outro');
+async function normalizeMessage(
+    incomingMessage: Message,
+    client: WWebJsConnection,
+    isBacklog = false
+): Promise<NormalizedMessage> {
+    const type: MediaType = incomingMessage.type === MessageTypes.TEXT
+        ? 'texto'
+        : (MEDIA_TYPES[incomingMessage.type] || 'outro');
     const raw = incomingMessage.body || '';
+    const data = (incomingMessage as unknown as MessageInternals)._data || {};
 
     let text = '';
-    let caption = null;
+    let caption: string | null = null;
 
     if (type === 'texto' || type === 'outro') {
         text = raw;
     } else if (type === 'imagem' || type === 'video') {
         caption = raw || null;
     } else if (type === 'documento') {
-        caption = incomingMessage._data?.fileName || raw || null;
+        caption = data.fileName || raw || null;
     }
 
-    const messageData = incomingMessage._data || {};
-
-    let media = null;
-    let mediaSize = null;
+    let media: string | null = null;
+    let mediaSize: number | null = null;
     if (['audio', 'imagem', 'documento'].includes(type)) {
-        const rawMedia = await incomingMessage.downloadMedia();
+        // A lib pode devolver undefined quando o download falha (comportamento original).
+        const rawMedia = (await incomingMessage.downloadMedia())!;
         media = `data:${rawMedia.mimetype};base64,${rawMedia.data}`;
-        mediaSize = rawMedia.filesize;
+        mediaSize = rawMedia.filesize ?? null;
     }
 
     return {
-        id: idToText(incomingMessage.id),
-        key: incomingMessage,
+        id: incomingMessage.id._serialized,
+        raw: incomingMessage,
         jid: incomingMessage.from,
         sender: await resolveJid(incomingMessage.from, client),
         fromMe: !!incomingMessage.fromMe,
-        name: messageData.notifyName || messageData.pushname || 'Contato',
+        name: data.notifyName || data.pushname || 'Contato',
         text,
         caption,
         type,
         media,
         mediaSize,
         isRealtime: isBacklog ? false : Date.now() - incomingMessage.timestamp * 1000 < 10000,
-        timestamp: incomingMessage.timestamp * 1000,
-        raw: incomingMessage
+        timestamp: incomingMessage.timestamp * 1000
     };
 }
 
-async function loadBacklogMessages(client) {
+async function loadBacklogMessages(client: WWebJsConnection): Promise<NormalizedMessage[]> {
     const candidates = await client.getChats();
     const chats = candidates.filter(chat => (
         !chat.isGroup
-        && chat.timestamp > (global.disconnectedAt || 0)
-        && chat.timestamp < global.connectedAt
-        && !shouldIgnoreContact(idToText(chat.id))
+        && chat.timestamp > disconnectedAt
+        && chat.timestamp < connectedAt
+        && !shouldIgnoreContact(chat.id._serialized)
         && (chat.lastMessage && !chat.lastMessage.fromMe)
         && chat.unreadCount !== 0
-    ))
+    ));
 
     const backlogPerChat = await Promise.all(
         chats.map(async chat => {
-            const limit = chat.unreadCount == -1 ? BACKLOG_MAX_MESSAGES_LOAD : chat.unreadCount;
+            const limit = chat.unreadCount === -1 ? BACKLOG_MAX_MESSAGES_LOAD : chat.unreadCount;
             const messages = await chat.fetchMessages({ limit });
-
             return Promise.all(messages.map(message => normalizeMessage(message, client, true)));
         })
     );
@@ -225,13 +251,11 @@ async function loadBacklogMessages(client) {
 
 /**
  * Abre a sessão e conecta.
- * @param {object} options
- * @param {Function} [options.requestPhoneNumber] chamado só se precisar parear;
- *                                       deve devolver o nº internacional (ex: 5511999999999)
- * @param {object} [options.events]     ver API_WHATSAPP.md
- * @returns {Promise<object>} connection (objeto opaco)
+ * - `requestPhoneNumber` é chamado só se precisar parear; deve devolver o nº
+ *   internacional (ex: 5511999999999).
+ * - `events` segue o contrato de API_WHATSAPP.md.
  */
-async function connect({ requestPhoneNumber, events = {} }) {
+export async function connect({ requestPhoneNumber, events = {} }: ConnectOptions): Promise<WWebJsConnection> {
     console.log('🔄 WhatsApp Web JS: Carregando sessão local...');
 
     const { browserPath, android } = resolveBrowser();
@@ -250,8 +274,8 @@ async function connect({ requestPhoneNumber, events = {} }) {
 
     // A sessão do navegador é independente dos arquivos de autenticação do Baileys.
     const sessionAuthenticated = fs.existsSync(SESSION_READY_MARKER);
-    let pairingNumber = null;
-    if (!sessionAuthenticated && typeof requestPhoneNumber === 'function') {
+    let pairingNumber: string | null = null;
+    if (!sessionAuthenticated && requestPhoneNumber) {
         pairingNumber = await requestPhoneNumber();
     }
 
@@ -281,16 +305,16 @@ async function connect({ requestPhoneNumber, events = {} }) {
     client.on(Events.READY, async () => {
         fs.mkdirSync(SESSION_DIRECTORY, { recursive: true });
         fs.writeFileSync(SESSION_READY_MARKER, 'authenticated');
-        global.connectedAt = Date.now();
+        connectedAt = Date.now();
 
         events.connected?.();
 
         // O whatsapp-web.js não emite eventos de histórico/contatos durante a
         // sessão: sincroniza a agenda de uma vez, quando fica pronto.
         try {
-            events.contacts?.(await normalizeContacts(await client.getContacts()));
+            events.contacts?.(await normalizeContacts(await client.getContacts(), client));
             events.history?.({ contacts: [], chats: 0, progress: 100, complete: true });
-            events.messages?.(await loadBacklogMessages(client))
+            events.messages?.(await loadBacklogMessages(client));
         } catch (error) {
             console.error('⚠️ Erro ao sincronizar contatos:', error.message);
         }
@@ -305,7 +329,7 @@ async function connect({ requestPhoneNumber, events = {} }) {
             reason: reasonText,
             ended: FINAL_DISCONNECT_REASONS.includes(reasonText)
         });
-        global.disconnectedAt = Date.now();
+        disconnectedAt = Date.now();
     });
 
     client.on(Events.AUTHENTICATION_FAILURE, () => {
@@ -337,22 +361,29 @@ async function connect({ requestPhoneNumber, events = {} }) {
     return client;
 }
 
-/** Sends a text message. `quoting` is a normalized message. */
-async function sendMessage(connection, jid, text, { quoting } = {}) {
-    const options = {};
+/** Envia uma mensagem de texto. `quoting` é uma mensagem normalizada. */
+export async function sendMessage(
+    connection: unknown,
+    jid: string,
+    text: string,
+    { quoting }: { quoting?: NormalizedMessage } = {}
+): Promise<unknown> {
+    const client = connection as WWebJsConnection;
+    const options: { quotedMessageId?: string } = {};
     if (quoting) {
-        const quotedId = idToText(quoting.id) || idToText(quoting.raw?.id);
+        const quotedId = quoting.id;
         if (quotedId) options.quotedMessageId = quotedId;
     }
-    return connection.sendMessage(jid, text, options);
+    return client.sendMessage(jid, text, options);
 }
 
 /** Marca como lidas as mensagens normalizadas recebidas. */
-async function markAsRead(connection, messages) {
-    const chatIds = [...new Set((messages || []).map(message => message.jid).filter(Boolean))];
+export async function markAsRead(connection: unknown, messages: NormalizedMessage[]): Promise<void> {
+    const client = connection as WWebJsConnection;
+    const chatIds = [...new Set(messages.map(message => message.jid).filter(Boolean))];
     for (const jid of chatIds) {
         try {
-            await connection.sendSeen(jid);
+            await client.sendSeen(jid);
         } catch (error) {
             console.error('⚠️ Erro ao marcar como lida:', error.message);
         }
@@ -360,9 +391,9 @@ async function markAsRead(connection, messages) {
 }
 
 /** Informa ao WhatsApp que o bot está digitando no chat. */
-async function startTyping(connection, jid) {
+export async function startTyping(connection: unknown, jid: string): Promise<void> {
     try {
-        const chat = await connection.getChatById(jid);
+        const chat = await (connection as WWebJsConnection).getChatById(jid);
         await chat.sendStateTyping();
     } catch (error) {
         console.error('⚠️ Erro ao iniciar digitação:', error.message);
@@ -370,9 +401,9 @@ async function startTyping(connection, jid) {
 }
 
 /** Encerra o indicador de digitação no chat. */
-async function stopTyping(connection, jid) {
+export async function stopTyping(connection: unknown, jid: string): Promise<void> {
     try {
-        const chat = await connection.getChatById(jid);
+        const chat = await (connection as WWebJsConnection).getChatById(jid);
         await chat.clearState();
     } catch (error) {
         console.error('⚠️ Erro ao parar digitação:', error.message);
@@ -380,17 +411,15 @@ async function stopTyping(connection, jid) {
 }
 
 /** Espera `ms` milissegundos. */
-function wait(ms) {
+export function wait(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 /** Encerra a conexão de forma limpa. */
-async function disconnect(connection) {
+export async function disconnect(connection: unknown): Promise<void> {
     try {
-        await connection?.destroy?.();
+        await (connection as WWebJsConnection)?.destroy?.();
     } catch (error) {
         console.error('⚠️ Erro ao encerrar conexão:', error.message);
     }
 }
-
-module.exports = { connect, sendMessage, markAsRead, startTyping, stopTyping, wait, disconnect };
