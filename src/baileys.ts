@@ -6,17 +6,7 @@
 // API_WHATSAPP.md. Para trocar de biblioteca basta alterar config.ts.
 // =============================================================================
 
-import makeWASocket, {
-    Browsers,
-    DisconnectReason,
-    delay,
-    downloadMediaMessage,
-    fetchLatestWaWebVersion,
-    getContentType,
-    proto,
-    useMultiFileAuthState
-} from 'baileys';
-import type { WAMessage, WAMessageKey } from 'baileys';
+import type { proto, WAMessage, WAMessageKey } from 'baileys' with { 'resolution-mode': 'import' };
 import pino from 'pino';
 import path from 'path';
 import { PROJECT_ROOT } from './paths';
@@ -25,6 +15,7 @@ import type { ConnectOptions, Contact, MediaType, NormalizedMessage } from './ty
 
 const BLOCKED_JIDS = ['status@broadcast', '0@c.us'];
 const SESSION_DIRECTORY = path.join(PROJECT_ROOT, 'baileys', 'auth_info');
+const baileys = import('baileys');
 
 // -----------------------------------------------------------------------------
 // Normalização de mensagens -> formato comum do projeto
@@ -57,6 +48,7 @@ function toMediaSize(value: ProtobufSize): number | null {
 }
 
 async function normalizeMessage(rawMessage: WAMessage, upcomingType: string): Promise<NormalizedMessage> {
+    const { getContentType, downloadMediaMessage } = await baileys;
     const content: proto.IMessage = rawMessage.message ?? {};
     const rawType = getContentType(content) ?? '';
 
@@ -144,6 +136,13 @@ function normalizeContacts(items: BaileysContact[] | undefined): Contact[] {
  * - `events` segue o contrato de API_WHATSAPP.md.
  */
 export async function connect({ requestPhoneNumber, events = {} }: ConnectOptions): Promise<BaileysSocket> {
+    const {
+        default: makeWASocket,
+        Browsers,
+        DisconnectReason,
+        fetchLatestWaWebVersion,
+        useMultiFileAuthState
+    } = await baileys;
     console.log('🔄 Baileys: Carregando sessão local...');
     const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIRECTORY);
 
@@ -285,7 +284,7 @@ export async function stopTyping(connection: unknown, jid: string): Promise<void
 
 /** Espera `ms` milissegundos. */
 export function wait(ms: number): Promise<void> {
-    return delay(ms);
+    return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 /** Encerra a conexão de forma limpa. */

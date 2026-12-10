@@ -1,6 +1,6 @@
 // Tipos específicos do adapter Baileys (baileys.ts)
 
-import type makeWASocket from 'baileys';
+import type makeWASocket from 'baileys' with { 'resolution-mode': 'import' };
 
 /** Conexão devolvida por `connect()` no adapter do Baileys. */
 export type BaileysSocket = ReturnType<typeof makeWASocket>;
