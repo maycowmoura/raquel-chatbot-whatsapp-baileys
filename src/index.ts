@@ -100,8 +100,8 @@ async function startBot(reconnections = MAX_RECONNECTIONS_PER_HOUR): Promise<voi
                         if (message.fromMe) continue;
                         if (message.jid.endsWith('@g.us')) continue; // grupo
                         if (!message.isRealtime) continue;
-                        const { contact, text } = parseMessage(message);
-                        enqueue(connection, message, contact, text);
+                        const { contact, apiMessage } = parseMessage(message);
+                        enqueue(connection, message, contact, apiMessage);
                     } catch (executionError) {
                         console.error('⚠️ Erro ao enfileirar mensagem:', executionError.message);
                     }

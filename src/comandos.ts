@@ -2,13 +2,62 @@
 // O formato é o mesmo para baileys.ts e whatsapp-web.ts; ver API_WHATSAPP.md.
 
 import { getContactName } from './agenda';
-import type { NormalizedMessage } from './types';
+import { MEDIA_SIZE_LIMIT, SEND_MEDIA_TO_AI } from './config';
+import type { ApiMessages, NormalizedMessage } from './types';
 
-export function parseMessage(message: NormalizedMessage): { contact: string; text: string } {
+export function parseMessage(message: NormalizedMessage): { contact: string; apiMessage: ApiMessages } {
     const contact = getContactName(message.sender) || message.sender.split('@')[0] || message.jid.split('@')[0];
-
     console.log(`👤 : ${contact}`);
 
+    const result = SEND_MEDIA_TO_AI
+        ? parseWithMedia(message)
+        : parseTextOnly(message);
+
+    console.log('Mensagem recebida:', result.map(m => {
+        if(m.type == 'media') m.media = m.media.slice(0, 15);
+        return m;
+    }));
+
+    return { contact, apiMessage: result };
+}
+
+
+
+
+function parseWithMedia(message: NormalizedMessage): ApiMessages {
+    const result: ApiMessages = [];
+    const allowedMediaSize = (mediaSize: typeof message.mediaSize) => mediaSize && mediaSize <= MEDIA_SIZE_LIMIT;
+
+    if (message.type == 'texto') {
+        result.push({ type: 'text', text: message.text });
+
+    } else if (['audio', 'imagem', 'documento'].includes(message.type)) {
+        if (!allowedMediaSize(message.mediaSize)) {
+            result.push({ type: 'text', text: `[Usuário enviou ${message.type}] grande demais para ser lido.` })
+        } else if (message.media) {
+            result.push({ type: 'media', media: message.media })
+            if (message.caption) result.push({ type: 'text', text: message.caption })
+        }
+
+    } else if (message.type == 'video') {
+        const text = message.caption
+            ? `[Usuário enviou um vídeo com legenda: ${message.caption}]`
+            : '[Usuário enviou um vídeo]';
+        result.push({ type: 'text', text });
+
+    } else if (message.type == 'figurinha') {
+        result.push({ type: 'text', text: '[Usuário enviou uma figurinha]' });
+
+    } else {
+        result.push({ type: 'text', text: '[Usuário enviou algo que não consigo ler]' });
+    }
+
+    return result;
+}
+
+
+
+function parseTextOnly(message: NormalizedMessage): ApiMessages {
     let finalMessage = '';
 
     switch (message.type) {
@@ -39,7 +88,5 @@ export function parseMessage(message: NormalizedMessage): { contact: string; tex
             break;
     }
 
-    console.log('Mensagem recebida:', finalMessage);
-
-    return { contact, text: finalMessage };
+    return [{ type: 'text', text: finalMessage }];
 }

@@ -4,14 +4,14 @@
 import { shouldIgnoreContact } from './agenda';
 import { QUEUE_WAIT_MS, IGNORE_MSG_OLDER_THAN_MS } from './config';
 import { processMessages } from './humanizar';
-import type { NormalizedMessage } from './types';
+import type { ApiMessages, NormalizedMessage } from './types';
 
 export interface MessageQueue {
     jid: string;
     connection: unknown;
     contact: string;
     messages: NormalizedMessage[];
-    texts: string[];
+    apiMessages: ApiMessages;
     timer?: NodeJS.Timeout;
 }
 
@@ -19,14 +19,14 @@ export interface MessageQueue {
 const queues: Record<string, MessageQueue> = {};
 
 /** Adiciona uma mensagem na fila do chat e reinicia o timer de 10s dele. */
-export function enqueue(connection: unknown, message: NormalizedMessage, contact: string, text: string): void {
+export function enqueue(connection: unknown, message: NormalizedMessage, contact: string, apiMessage: ApiMessages): void {
     const jid = message.jid;
-    const queue = queues[jid] = queues[jid] || { jid, connection, contact, messages: [], texts: [] };
+    const queue = queues[jid] = queues[jid] || { jid, connection, contact, messages: [], apiMessages: [] };
 
     queue.connection = connection;
     queue.contact = contact;
     queue.messages.push(message);
-    if (text && text.trim()) queue.texts.push(text.trim());
+    queue.apiMessages.push(...apiMessage)
 
     clearTimeout(queue.timer);
     queue.timer = setTimeout(() => processQueue(jid), QUEUE_WAIT_MS);

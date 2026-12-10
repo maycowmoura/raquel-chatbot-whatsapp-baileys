@@ -1,5 +1,6 @@
 import { api } from './conector';
 import type { MessageQueue } from './fila';
+import { ApiRequestBody } from './types';
 
 function randomBetween(min: number, max: number): number {
     return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -7,18 +8,20 @@ function randomBetween(min: number, max: number): number {
 
 // Processa a fila acumulada de um remetente: pede a resposta à IA, marca as
 // mensagens como lidas e envia a resposta.
-export async function processMessages({ jid, connection, contact, messages, texts }: MessageQueue): Promise<void> {
-    if (texts.length === 0) {
-        console.log(`Mensagens ignoradas de ${jid} (sem texto)`);
-        return;
-    }
-
-    const messageText = texts.join('\n');
-    console.log(`📩 Fila de ${contact}: ${messages.length} mensagem(ns) | Conteúdo: ${messageText}`);
+export async function processMessages({ jid, connection, contact, messages, apiMessages }: MessageQueue): Promise<void> {
+    console.log(`📩 Fila de ${contact}: ${messages.length} mensagem(ns)`);
     console.log('Carregando resposta da IA...');
     // return;
 
-    const response = await fetch(`https://raquel-chatbot.maycowmoura.workers.dev/?phone=${encodeURIComponent(contact)}&message=${encodeURIComponent(messageText)}`);
+    const body = {
+        sender: contact,
+        messages: apiMessages
+    };
+
+    const response = await fetch(`https://raquel-chatbot.maycowmoura.workers.dev/?api=1`, {
+        method: 'post',
+        body: JSON.stringify(body)
+    });
     const responseData = await response.json();
     const replyText = responseData.reply;
 

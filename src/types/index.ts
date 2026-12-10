@@ -36,6 +36,20 @@ export interface NormalizedMessage {
     timestamp: number;
 }
 
+/** Formato de mensagens que a api espera receber. */
+export type ApiMessages = Array<{
+    type: 'text'
+    text: string;
+} | {
+    type: 'media'
+    media: string;
+}>
+
+export interface ApiRequestBody {
+    sender: string;
+    messages: ApiMessages;
+}
+
 /** Contato normalizado vindo dos adapters. */
 export interface Contact {
     jid: string;
