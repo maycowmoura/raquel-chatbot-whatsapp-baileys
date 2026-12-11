@@ -18,6 +18,15 @@ export function startWebhook(): http.Server {
     const server = http.createServer((req, res) => {
         const { pathname } = new URL(req.url || '', 'http://localhost');
 
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+        if (pathname === '/') {
+            res.writeHead(200);
+            return res.end('Webhook rodando');
+        }
+
         if (pathname !== '/webhook') {
             res.writeHead(404);
             return res.end();
