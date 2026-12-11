@@ -9,33 +9,35 @@ function randomBetween(min: number, max: number): number {
 // Processa a fila acumulada de um remetente: pede a resposta à IA, marca as
 // mensagens como lidas e envia a resposta.
 export async function processMessages({ jid, connection, contact, messages, apiMessages }: MessageQueue): Promise<void> {
-    console.log(`📩 Fila de ${contact}: ${messages.length} mensagem(ns)`);
-    console.log('Carregando resposta da IA...');
+    console.log(`[ai] Solicitando resposta; mensagens=${messages.length}`);
     // return;
 
-    const body = {
+    const body: ApiRequestBody = {
         sender: contact,
         messages: apiMessages
     };
 
+    const startedAt = Date.now();
     const response = await fetch(`https://raquel-chatbot.maycowmoura.workers.dev/?api=1`, {
         method: 'post',
         body: JSON.stringify(body)
     });
+    console.log(`[ai] HTTP ${response.status}; duração=${Date.now() - startedAt}ms`);
+    if (!response.ok) throw new Error(`API respondeu HTTP ${response.status}`);
     const responseData = await response.json();
     const replyText = responseData.reply;
 
     if (responseData.success && !replyText) {
-        console.log(responseData.response);
+        console.log('[ai] API retornou sem texto de resposta.', responseData.response);
         return;
     }
 
     if (!responseData.success) {
-        console.log(`Erro ao obter resposta da IA: ${responseData.response}`);
+        console.error('[ai] API informou falha ao gerar resposta.');
         return;
     }
 
-    console.log(`Resposta da IA: ${replyText.replace('\n\n', '\n>')}`);
+    console.log(`[ai] Resposta da IA: ${replyText.replace('\n\n', '\n>')}`);
 
     await api.markAsRead(connection, messages); // Marca todas como lidas
     await api.wait(randomBetween(500, 2000));
@@ -46,4 +48,5 @@ export async function processMessages({ jid, connection, contact, messages, apiM
 
     await api.stopTyping(connection, jid);
     await api.sendMessage(connection, jid, replyText/*, { quoting: messages[0] }*/);
+    console.log('[whatsapp] Resposta enviada com sucesso.');
 }

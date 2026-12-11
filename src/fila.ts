@@ -28,6 +28,8 @@ export function enqueue(connection: unknown, message: NormalizedMessage, contact
     queue.messages.push(message);
     queue.apiMessages.push(...apiMessage)
 
+    console.log(`[queue] Mensagem adicionada; tamanho=${queue.messages.length}`);
+
     clearTimeout(queue.timer);
     queue.timer = setTimeout(() => processQueue(jid), QUEUE_WAIT_MS);
 }
@@ -40,15 +42,20 @@ async function processQueue(jid: string): Promise<void> {
     delete queues[jid];
 
     if (shouldIgnoreContact(queue.messages[0].jid)) {
-        console.log(`Contato ignorado: ${jid}`);
+        console.log(`[queue] Contato ignorado: ${jid}`);
         return;
     }
 
     // ignora mensagens com mais de X minutos de idade
     if (queue.messages.find(msg => Date.now() - msg.timestamp > IGNORE_MSG_OLDER_THAN_MS)) {
-        console.log(`Mensagens ignoradas de ${jid} (mais de 30 minutos de idade)`);
+        console.log(`[queue] Mensagens antigas de ${jid} descartadas.`);
         return;
     }
 
-    await processMessages(queue);
+    console.log(`[queue] Processando lote; mensagens=${queue.messages.length}`);
+    try {
+        await processMessages(queue);
+    } catch (error) {
+        console.error('[queue] Falha ao processar lote:', error);
+    }
 }

@@ -263,11 +263,21 @@ export async function connect({ requestPhoneNumber, events = {} }: ConnectOption
         ? `🌐 Navegador: ${browserPath}`
         : '🌐 Navegador: nenhum encontrado no sistema (o Puppeteer vai baixar o próprio).');
 
-    const args = ['--no-sandbox', '--disable-setuid-sandbox'];
-    if (android) {
-        // Termux needs shared memory and GPU workarounds; keep Chromium multi-process.
-        args.push('--disable-dev-shm-usage', '--disable-gpu', '--no-zygote');
-    }
+    const args = [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+        '--no-first-run',
+        '--disable-extensions',
+        '--disable-background-networking',
+        '--disable-sync',
+        '--mute-audio',
+        '--renderer-process-limit=1',
+        '--disk-cache-size=1',
+        '--js-flags=--max-old-space-size=384',
+        ...(android ? ['--no-zygote'] : [])
+    ];
     if (process.env.PUPPETEER_EXTRA_ARGS) {
         args.push(...process.env.PUPPETEER_EXTRA_ARGS.split(' ').filter(Boolean));
     }
