@@ -312,15 +312,49 @@ export async function connect({ requestPhoneNumber, events = {} }: ConnectOption
     client.on(Events.QR_RECEIVED, qr => events.qr?.(qr));
     client.on(Events.CODE_RECEIVED, code => events.pairingCode?.(code));
 
+    // ---------------------------------------------------------------------------
+    // Progresso inicial (tela de loading do WhatsApp Web)
+    //
+    // É o equivalente aproximado do `progress` do evento `messaging-history.set`
+    // do Baileys, mas NÃO é a mesma coisa: aqui o percentual é o carregamento
+    // dos chats/mensagens offline feito pelo próprio WhatsApp Web, e não a
+    // sincronização de contatos/chats (esta não existe nesta biblioteca).
+    //
+    // Defesa total: o listener nunca propaga erro — valor inválido é ignorado
+    // e qualquer exceção é apenas logada, sem derrubar a conexão.
+    // `rawPercent` chega como número em runtime (a lib tipa como string).
+    // ---------------------------------------------------------------------------
+    let lastLoadingPercent: number | null = null;
+    let loadingScreenDone = false;
+    client.on(Events.LOADING_SCREEN, (rawPercent: unknown): void => {
+        try {
+            // Depois do READY o 100% definitivo já foi reportado; ignora atrasados.
+            if (loadingScreenDone) return;
+
+            const value = Number(rawPercent);
+            if (!Number.isFinite(value)) return;
+
+            const percent = Math.min(100, Math.max(0, Math.round(value)));
+            if (percent === lastLoadingPercent) return; // sem repetição de log
+            lastLoadingPercent = percent;
+
+            events.history?.({ contacts: [], chats: 0, progress: percent, complete: false });
+        } catch (error) {
+            console.error('⚠️ Ignorado erro no progresso de carregamento:', (error as Error)?.message || error);
+        }
+    });
+
     client.on(Events.READY, async () => {
         fs.mkdirSync(SESSION_DIRECTORY, { recursive: true });
         fs.writeFileSync(SESSION_READY_MARKER, 'authenticated');
         connectedAt = Date.now();
+        loadingScreenDone = true;
 
         events.connected?.();
 
         // O whatsapp-web.js não emite eventos de histórico/contatos durante a
-        // sessão: sincroniza a agenda de uma vez, quando fica pronto.
+        // sessão: sincroniza a agenda de uma vez, quando fica pronto (o
+        // progresso parcial veio do `loading_screen` acima).
         try {
             events.contacts?.(await normalizeContacts(await client.getContacts(), client));
             events.history?.({ contacts: [], chats: 0, progress: 100, complete: true });

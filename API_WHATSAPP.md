@@ -48,8 +48,17 @@ autenticada). Os estados chegam pelos eventos.
 | `contacts` | `({ jid, name }[])` | contatos conhecidos (agenda) |
 | `history` | `({ contacts, chats, progress, complete })` | sync do histórico/contatos |
 
-> **Diferença entre adapters:** o Baileys emite `contacts`/`history` ao longo
-> da sessão; o whatsapp-web.js só emite uma vez, quando fica `connected`.
+> **Diferença entre adapters:**
+> - **Baileys:** emite `contacts`/`history` ao longo da sessão, com `progress`
+>   de 0 → 100 em blocos (sync de contatos/chats).
+> - **whatsapp-web.js:** emite `history.progress` parcial (0 → 100) durante a
+>   tela de loading — esse percentual é o **carregamento dos chats/mensagens
+>   offline** feito pelo WhatsApp Web, não a sync de contatos (esta não existe
+>   na biblioteca). Ao ficar `connected`, emite `contacts` + `history` com
+>   `progress: 100, complete: true` e o backlog de mensagens.
+>
+> Qualquer erro nesse progresso é apenas logado (`⚠️ Ignorado erro no
+> progresso de carregamento`) e nunca derruba a conexão.
 
 #### Demais funções
 
