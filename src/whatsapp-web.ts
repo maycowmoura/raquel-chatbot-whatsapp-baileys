@@ -229,6 +229,7 @@ async function loadBacklogMessages(client: WWebJsConnection): Promise<Normalized
         !chat.isGroup
         && chat.timestamp > disconnectedAt
         && chat.timestamp < connectedAt
+        && (Math.floor(Date.now() / 1000) - chat.timestamp > 24 * 60 * 60) // ignora msgs com mais de 24h pra n sair respondendo igual um doido
         && !shouldIgnoreContact(chat.id._serialized)
         && (chat.lastMessage && !chat.lastMessage.fromMe)
         && chat.unreadCount !== 0
@@ -347,7 +348,7 @@ export async function connect({ requestPhoneNumber, events = {} }: ConnectOption
     client.on(Events.READY, async () => {
         fs.mkdirSync(SESSION_DIRECTORY, { recursive: true });
         fs.writeFileSync(SESSION_READY_MARKER, 'authenticated');
-        connectedAt = Date.now();
+        connectedAt = Math.floor(Date.now() / 1000);
         loadingScreenDone = true;
 
         events.connected?.();
@@ -373,7 +374,7 @@ export async function connect({ requestPhoneNumber, events = {} }: ConnectOption
             reason: reasonText,
             ended: FINAL_DISCONNECT_REASONS.includes(reasonText)
         });
-        disconnectedAt = Date.now();
+        disconnectedAt = Math.floor(Date.now() / 1000);
     });
 
     client.on(Events.AUTHENTICATION_FAILURE, () => {
