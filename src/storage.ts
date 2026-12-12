@@ -17,13 +17,11 @@ export interface IgnoredChat {
     ignoreUntil: number;
 }
 
-export interface GlobalStorage {
+export interface StoredPayload {
     ignored_chats?: IgnoredChat[];
+    disable_assistent?: boolean;
     [key: string]: unknown;
 }
-
-/** O payload pode não ser JSON (aí fica como string bruta, como no JS original). */
-export type StoredPayload = GlobalStorage | string;
 
 function load(): StoredPayload {
     try {

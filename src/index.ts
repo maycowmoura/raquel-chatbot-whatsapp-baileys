@@ -14,6 +14,7 @@ import { MAX_RECONNECTIONS_PER_HOUR } from './config';
 import { parseMessage } from './comandos';
 import { enqueue } from './fila';
 import { startWebhook } from './webhook';
+import { getStorage } from './storage';
 
 let currentConnection: unknown = null;
 let lastRetry = Date.now();
@@ -99,6 +100,7 @@ async function startBot(reconnections = MAX_RECONNECTIONS_PER_HOUR): Promise<voi
                         // Defesa adicional: adapters devem filtrar ecos enviados pelo próprio bot.
                         if (message.fromMe) continue;
                         if (message.jid.endsWith('@g.us')) continue; // grupo
+                        if (getStorage().disable_assistent) continue;
                         if (!message.isRealtime) continue;
                         const { contact, apiMessage } = parseMessage(message);
                         enqueue(connection, message, contact, apiMessage);

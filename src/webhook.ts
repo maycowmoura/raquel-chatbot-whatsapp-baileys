@@ -40,17 +40,16 @@ export function startWebhook(): http.Server {
         let raw = '';
         req.on('data', chunk => { raw += chunk; });
         req.on('end', () => {
-            // corpo que não é JSON fica guardado como string bruta
-            let body: StoredPayload = raw;
             try {
-                body = JSON.parse(raw);
-            } catch { /* não é JSON */ }
+                const body = JSON.parse(raw);
+                setStorage(body);
+                console.log('📩 Webhook recebido:', raw.slice(0, 50));
 
-            setStorage(body);
-            console.log('📩 Webhook recebido:', raw.slice(0, 50));
-
-            res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end('{"ok":true}');
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end('{"ok":true}');
+            } catch {
+                console.log('Body não é um json:', raw)
+            }
         });
     });
 
