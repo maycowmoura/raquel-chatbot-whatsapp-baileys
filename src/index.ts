@@ -10,7 +10,7 @@ import readline from 'readline';
 import { generate as generateQrCode } from 'qrcode-terminal';
 import { contactAgenda, processHistory, updateContactList } from './agenda';
 import { api } from './conector';
-import { MAX_RECONNECTIONS_PER_HOUR } from './config';
+import { MAX_RECONNECTIONS_PER_PERIOD, RESET_RECONNECTIONS_AFTER } from './config';
 import { parseMessage } from './comandos';
 import { enqueue } from './fila';
 import { startWebhook } from './webhook';
@@ -35,13 +35,14 @@ function askForPhoneNumber(): Promise<string> {
     });
 }
 
-async function startBot(reconnections = MAX_RECONNECTIONS_PER_HOUR): Promise<void> {
+async function startBot(reconnections = MAX_RECONNECTIONS_PER_PERIOD): Promise<void> {
     if (reconnections <= 0) {
         // se o ultimo retry foi há mais de 1h, então zera os retries
-        if (Date.now() - lastRetry > 60 * 60 * 1000) {
+        if (Date.now() - lastRetry > RESET_RECONNECTIONS_AFTER) {
             reconnections = 5;
         } else {
             console.error('❌ Número máximo de tentativas de reconexão atingido. Encerrando o bot.');
+            fetch('https://maycowmoura.com.br/notifier.php?text=Chatbot%20de%20Raquel%20desconectado.').catch(e => console.log('Erro ao notificar Telegram:', e));
             process.exit(1);
             return;
         }
