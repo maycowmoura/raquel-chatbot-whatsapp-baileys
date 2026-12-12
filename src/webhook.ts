@@ -47,7 +47,7 @@ export function startWebhook(): http.Server {
             } catch { /* não é JSON */ }
 
             setStorage(body);
-            console.log('📩 Webhook recebido:', body);
+            console.log('📩 Webhook recebido:', raw.slice(0, 50));
 
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end('{"ok":true}');

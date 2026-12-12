@@ -14,7 +14,7 @@ export function parseMessage(message: NormalizedMessage): { contact: string; api
         : parseTextOnly(message);
 
     console.log('Mensagem recebida:', result.map(m => {
-        if(m.type == 'media') m.media = m.media.slice(0, 15);
+        if(m.type == 'media') m.media = m.media.split(';')[0];
         return m;
     }));
 
