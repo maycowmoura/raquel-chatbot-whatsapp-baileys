@@ -6,7 +6,7 @@ import { MEDIA_SIZE_LIMIT, SEND_MEDIA_TO_AI } from './config';
 import type { ApiMessages, NormalizedMessage } from './types';
 
 export function parseMessage(message: NormalizedMessage): { contact: string; apiMessage: ApiMessages } {
-    const contact = getContactName(message.sender) || message.sender.split('@')[0] || message.jid.split('@')[0];
+    const contact = getContactName(message) || message.sender.split('@')[0] || message.jid.split('@')[0];
     console.log(`👤 : ${contact}`);
 
     const result = SEND_MEDIA_TO_AI

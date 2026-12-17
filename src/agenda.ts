@@ -7,7 +7,7 @@ import path from 'path';
 import { IGNORED_CONTACTS_FLAGS, USE_BAILEYS } from './config';
 import { PROJECT_ROOT } from './paths';
 import { getStorage } from './storage';
-import type { Contact, HistoryPayload } from './types';
+import type { Contact, HistoryPayload, NormalizedMessage } from './types';
 
 const AGENDA_FILE = path.join(PROJECT_ROOT, USE_BAILEYS ? 'agenda-baileys.json' : 'agenda-whatsappwebjs.json');
 
@@ -61,11 +61,16 @@ export function processHistory({ contacts, chats, progress, complete }: HistoryP
     }
 }
 
-/** Procura o nome do contato tentando os sufixos de JID conhecidos. */
-export function getContactName(jid: string): string {
-    for (const suffix of ['', '@c.us', '@s.whatsapp.net', '@lid']) {
-        const name = contactAgenda[jid + suffix];
-        if (name) return name;
+/** Procura o nome do contato. Aceita a mensagem normalizada (testa sender e jid)
+ *  ou um jid avulso. Tenta os sufixos de JID conhecidos. */
+export function getContactName(message: NormalizedMessage | string): string {
+    const candidates = typeof message === 'string' ? [message] : [message.sender, message.jid];
+
+    for (const candidate of candidates) {
+        for (const suffix of ['', '@c.us', '@s.whatsapp.net', '@lid']) {
+            const name = contactAgenda[candidate + suffix];
+            if (name) return name;
+        }
     }
     return '';
 }
