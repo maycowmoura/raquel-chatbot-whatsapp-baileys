@@ -71,6 +71,10 @@ async function normalizeMessage(rawMessage: WAMessage, upcomingType: string): Pr
         caption = content.imageMessage?.caption || null;
         mimetype = content.imageMessage?.mimetype ?? null;
         mediaSize = toMediaSize(content.imageMessage?.fileLength);
+    } else if (type === 'audio') {
+        caption = null;
+        mimetype = content.audioMessage?.mimetype ?? null;
+        mediaSize = toMediaSize(content.audioMessage?.fileLength);
     } else if (type === 'video') {
         caption = content.videoMessage?.caption || null;
         mimetype = content.videoMessage?.mimetype ?? null;

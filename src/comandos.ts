@@ -33,7 +33,9 @@ function parseWithMedia(message: NormalizedMessage): ApiMessages {
 
     } else if (['audio', 'imagem', 'documento'].includes(message.type)) {
         if (!allowedMediaSize(message.mediaSize)) {
-            result.push({ type: 'text', text: `[Usuário enviou ${message.type}] grande demais para ser lido.` })
+            let text = `[Usuário enviou ${message.type}] grande demais para ser lido.`
+            if(message.caption) text += ` Legenda: "${message.caption}"`;
+            result.push({ type: 'text', text })
         } else if (message.media) {
             result.push({ type: 'media', media: message.media })
             if (message.caption) result.push({ type: 'text', text: message.caption })
@@ -41,7 +43,7 @@ function parseWithMedia(message: NormalizedMessage): ApiMessages {
 
     } else if (message.type == 'video') {
         const text = message.caption
-            ? `[Usuário enviou um vídeo com legenda: ${message.caption}]`
+            ? `[Usuário enviou um vídeo com legenda: "${message.caption}"]`
             : '[Usuário enviou um vídeo]';
         result.push({ type: 'text', text });
 
@@ -86,7 +88,6 @@ function parseTextOnly(message: NormalizedMessage): ApiMessages {
             break;
         default:
             finalMessage = message.text || '[Usuário enviou algo que não consigo ler]';
-            console.log('Tipo de msg não suportado:', message.type);
             break;
     }
 
