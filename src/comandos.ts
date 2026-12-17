@@ -88,6 +88,7 @@ function parseTextOnly(message: NormalizedMessage): ApiMessages {
             break;
         default:
             finalMessage = message.text || '[Usuário enviou algo que não consigo ler]';
+            console.log('Tipo de msg não suportado:', message.type);
             break;
     }
 
