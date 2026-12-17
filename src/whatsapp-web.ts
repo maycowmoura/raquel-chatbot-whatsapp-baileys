@@ -132,7 +132,7 @@ interface MessageInternals {
 // -----------------------------------------------------------------------------
 
 const LID_MAP_FILE = path.join(SESSION_DIRECTORY, 'lid-map.json');
-const lidMap: LidMap = loadLidMap();
+let lidMap: LidMap = loadLidMap();
 
 function loadLidMap(): LidMap {
     try {
@@ -352,6 +352,7 @@ export async function connect({ requestPhoneNumber, events = {} }: ConnectOption
         loadingScreenDone = true;
 
         events.connected?.();
+        lidMap = loadLidMap();
 
         // O whatsapp-web.js não emite eventos de histórico/contatos durante a
         // sessão: sincroniza a agenda de uma vez, quando fica pronto (o
