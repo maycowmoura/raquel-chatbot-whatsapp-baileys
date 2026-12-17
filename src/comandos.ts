@@ -50,6 +50,7 @@ function parseWithMedia(message: NormalizedMessage): ApiMessages {
 
     } else {
         result.push({ type: 'text', text: '[Usuário enviou algo que não consigo ler]' });
+        console.log('Tipo de msg não suportado:', message.type);
     }
 
     return result;
@@ -85,6 +86,7 @@ function parseTextOnly(message: NormalizedMessage): ApiMessages {
             break;
         default:
             finalMessage = message.text || '[Usuário enviou algo que não consigo ler]';
+            console.log('Tipo de msg não suportado:', message.type);
             break;
     }
 
