@@ -9,13 +9,19 @@
 //   WEBHOOK_TOKEN -> a checagem do token está DESATIVADA (como no JS original).
 // =============================================================================
 
-import http from 'http';
+import http, { Server } from 'http';
 import { setStorage, type StoredPayload } from './storage';
 
-export function startWebhook(): http.Server {
+let server: Server;
+
+export function startWebhook(): Server {
+    if(server?.listening) {
+        server.close();
+    }
+
     const port = Number(process.env.WEBHOOK_PORT || 3000);
 
-    const server = http.createServer((req, res) => {
+    server = http.createServer((req, res) => {
         const { pathname } = new URL(req.url || '', 'http://localhost');
 
         res.setHeader('Access-Control-Allow-Origin', '*');
