@@ -1,4 +1,4 @@
-// =============================================================================
+﻿// =============================================================================
 // Tipos compartilhados por todo o projeto
 // =============================================================================
 // `NormalizedMessage` é o formato que OS DOIS adapters produzem — ver
@@ -14,12 +14,20 @@ export type MediaType =
     | 'documento'
     | 'figurinha'
     | 'outro';
+/** Chave serializável da mensagem (suficiente para marcar como lida / citar). */
+export interface MessageKey {
+    id: string;
+    remoteJid?: string | null;
+    fromMe?: boolean | null;
+    participant?: string | null;
+    remoteJidAlt?: string | null;
+}
 
 /** Mensagem normalizada: os adapters transformam a mensagem nativa nestes campos. */
 export interface NormalizedMessage {
     id: string;
-    /** Mensagem nativa da biblioteca (Baileys ou whatsapp-web.js). */
-    raw: unknown;
+    /** Chave serializável (sem referência ao objeto nativo da biblioteca). */
+    key: MessageKey;
     jid: string;
     sender: string;
     fromMe: boolean;
@@ -64,15 +72,15 @@ export interface HistoryPayload {
     complete: boolean;
 }
 
-/** Informação passada no evento `disconnected`. */
+/** InformaÃ§Ã£o passada no evento `disconnected`. */
 export interface DisconnectInfo {
     reason: string;
     code?: number;
-    /** true quando a sessão foi encerrada/bloqueada (não deve reconectar). */
+    /** true quando a sessÃ£o foi encerrada/bloqueada (nÃ£o deve reconectar). */
     ended: boolean;
 }
 
-/** Eventos que um adapter pode emitir — ver API_WHATSAPP.md. */
+/** Eventos que um adapter pode emitir â€” ver API_WHATSAPP.md. */
 export interface ConnectorEvents {
     connecting?(): void;
     connected?(): void;
@@ -85,16 +93,16 @@ export interface ConnectorEvents {
     backlog?(messages: NormalizedMessage[]): void | Promise<void>;
 }
 
-/** Opções de `connect`. */
+/** OpÃ§Ãµes de `connect`. */
 export interface ConnectOptions {
-    /** Chamado só quando a sessão ainda não está pareada; devolve o nº internacional (ex: 5511999999999). */
+    /** Chamado sÃ³ quando a sessÃ£o ainda nÃ£o estÃ¡ pareada; devolve o nÂº internacional (ex: 5511999999999). */
     requestPhoneNumber?: () => string | Promise<string>;
     events?: ConnectorEvents;
 }
 
 /**
  * Contrato que todo adapter implementa (baileys.ts / whatsapp-web.ts).
- * `connection` é opaco: cada adapter sabe o que fazer com ele.
+ * `connection` Ã© opaco: cada adapter sabe o que fazer com ele.
  */
 export interface Connector {
     connect(options: ConnectOptions): Promise<unknown>;
@@ -105,3 +113,5 @@ export interface Connector {
     wait(ms: number): Promise<void>;
     disconnect(connection: unknown): void | Promise<void>;
 }
+
+

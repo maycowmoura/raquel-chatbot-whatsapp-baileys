@@ -6,8 +6,9 @@ import { MEDIA_SIZE_LIMIT, SEND_MEDIA_TO_AI } from './config';
 import type { ApiMessages, NormalizedMessage } from './types';
 
 export function parseMessage(message: NormalizedMessage): { contact: string; apiMessage: ApiMessages } {
-    const contact = getContactName(message) || message.sender.split('@')[0] || message.jid.split('@')[0];
-    console.log(`👤 : ${contact}`);
+    const names = getContactName(message);
+    const contact = names[0] || message.sender.split('@')[0] || message.jid.split('@')[0];
+    console.log(`[msg] contato: ${contact}`);
 
     const result = SEND_MEDIA_TO_AI
         ? parseWithMedia(message)
@@ -52,7 +53,6 @@ function parseWithMedia(message: NormalizedMessage): ApiMessages {
 
     } else {
         result.push({ type: 'text', text: '[Usuário enviou algo que não consigo ler]' });
-        console.log('Tipo de msg não suportado:', message.type);
     }
 
     return result;
@@ -88,7 +88,6 @@ function parseTextOnly(message: NormalizedMessage): ApiMessages {
             break;
         default:
             finalMessage = message.text || '[Usuário enviou algo que não consigo ler]';
-            console.log('Tipo de msg não suportado:', message.type);
             break;
     }
 

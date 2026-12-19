@@ -7,8 +7,13 @@
     "build": "tsc",
     "start": "tsx src/index.ts",
     "dev": "tsx src/index.ts",
+    "dev:baileys": "tsx src/index.ts --baileys",
     "preview": "tsc && node dist/index.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dev:gateway": "tsx src/gateway.ts",
+    "dev:gateway:baileys": "tsx src/gateway.ts --baileys",
+    "dev:bot": "tsx watch src/index.ts --gateway",
+    "dev:bot:baileys": "tsx watch src/index.ts --gateway --baileys"
   },
   "keywords": [],
   "type": "commonjs",

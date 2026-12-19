@@ -8,8 +8,10 @@
 
 import readline from 'readline';
 import { generate as generateQrCode } from 'qrcode-terminal';
-import { contactAgenda, processHistory, updateContactList } from './agenda';
+import { getContactAgendaSize, processHistory, updateContactList } from './agenda';
 import { api } from './conector';
+
+const useGateway = process.argv.includes('--gateway') || process.env.USE_GATEWAY === '1';
 import { MAX_RECONNECTIONS_PER_PERIOD, RESET_RECONNECTIONS_AFTER } from './config';
 import { parseMessage } from './comandos';
 import { enqueue } from './fila';
@@ -54,7 +56,7 @@ async function startBot(reconnections = MAX_RECONNECTIONS_PER_PERIOD): Promise<v
         // O adapter só chama isso quando a sessão ainda não está pareada
         requestPhoneNumber: askForPhoneNumber,
         events: {
-            connecting: () => console.log('⏳ Conectando aos servidores do WhatsApp...'),
+            connecting: () => console.log('🔌 Conectando aos servidores do WhatsApp...'),
 
             connected: () => {
                 console.log('✅ Bot conectado e pronto!');
@@ -63,7 +65,12 @@ async function startBot(reconnections = MAX_RECONNECTIONS_PER_PERIOD): Promise<v
 
             disconnected: ({ reason, ended }) => {
                 if (ended) {
-                    console.log('🛑 Sessão encerrada ou bloqueada. Reconexão abortada.');
+                    console.log('🚫 Sessão encerrada ou bloqueada. Reconexão abortada.');
+                    return;
+                }
+                if (useGateway) {
+                    // O gateway reconecta o WhatsApp; o gateway-client reconecta o SSE.
+                    console.log(`⚠️ WhatsApp desconectado (${reason}). Aguardando reconexão do gateway...`);
                     return;
                 }
                 lastRetry = Date.now();
@@ -83,14 +90,14 @@ async function startBot(reconnections = MAX_RECONNECTIONS_PER_PERIOD): Promise<v
 
             pairingCode: (code) => {
                 console.log(`\n🔑 Código de pareamento: ${code.replace(/(.{4})(.{4})/, "$1-$2")}`);
-                console.log('📲 No celular: Aparelhos conectados → Conectar aparelho → Conectar com número de telefone\n');
+                console.log('📱 No celular: Aparelhos conectados → Conectar aparelho → Conectar com número de telefone\n');
             },
 
             // Delega contatos e histórico para agenda.ts
             history: processHistory,
             contacts: (contactList) => {
                 if (updateContactList(contactList)) {
-                    console.log(`📒 Agenda atualizada (${Object.keys(contactAgenda).length} contatos).`);
+                    console.log(`📇 Agenda atualizada (${getContactAgendaSize()} contatos).`);
                 }
             },
 

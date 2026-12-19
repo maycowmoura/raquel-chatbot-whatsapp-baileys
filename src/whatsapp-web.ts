@@ -16,10 +16,10 @@ import { Client, Events, LocalAuth, MessageTypes } from 'whatsapp-web.js';
 import type { Contact as WWebJsContact, Message } from 'whatsapp-web.js';
 import fs from 'fs';
 import path from 'path';
-import { getContactName, shouldIgnoreContact } from './agenda';
+import { shouldIgnoreContact } from './agenda';
 import { PROJECT_ROOT } from './paths';
 import type { LidMap, WWebJsConnection } from './types/whatsappjs';
-import type { ConnectOptions, Contact, MediaType, NormalizedMessage } from './types';
+import type { ConnectOptions, Contact, MediaType, MessageKey, NormalizedMessage } from './types';
 
 const BACKLOG_MAX_MESSAGES_LOAD = 10;
 const BLOCKED_JIDS = ['status@broadcast', '0@c.us', '13135550002@c.us'];
@@ -170,7 +170,12 @@ async function normalizeContacts(items: WWebJsContact[], client: WWebJsConnectio
     for (const contact of Array.from(items)) {
         const jid = await resolveJid(contact.id._serialized || contact.id.user + contact.id.server, client);
         if (!jid) continue;
-        contacts[jid] = getContactName(jid) || contact.name || '';
+
+        // Só nome salvo na agenda do celular (isMyContact). Nunca pushname/perfil.
+        const name = contact.isMyContact ? (contact.name || '') : '';
+        if (name) {
+            contacts[jid] = name;
+        }
     }
     return Object.entries(contacts).map(([jid, name]) => ({ jid, name }));
 }
@@ -200,15 +205,26 @@ async function normalizeMessage(
     let media: string | null = null;
     let mediaSize: number | null = null;
     if (['audio', 'imagem', 'documento'].includes(type)) {
-        // A lib pode devolver undefined quando o download falha (comportamento original).
-        const rawMedia = (await incomingMessage.downloadMedia())!;
-        media = `data:${rawMedia.mimetype};base64,${rawMedia.data}`;
-        mediaSize = rawMedia.filesize ?? null;
+        try {
+            // A lib pode devolver undefined quando o download falha.
+            const rawMedia = await incomingMessage.downloadMedia();
+            if (rawMedia) {
+                media = `data:${rawMedia.mimetype};base64,${rawMedia.data}`;
+                mediaSize = rawMedia.filesize ?? null;
+            }
+        } catch (error) {
+            const msg = (error as Error)?.message || String(error);
+            console.warn('⚠️ Falha ao baixar mídia (mensagem seguirá sem mídia):', msg);
+        }
     }
 
     return {
         id: incomingMessage.id._serialized,
-        raw: incomingMessage,
+        key: {
+            id: incomingMessage.id._serialized,
+            remoteJid: incomingMessage.from,
+            fromMe: !!incomingMessage.fromMe
+        },
         jid: incomingMessage.from,
         sender: await resolveJid(incomingMessage.from, client),
         fromMe: !!incomingMessage.fromMe,
@@ -383,13 +399,21 @@ export async function connect({ requestPhoneNumber, events = {} }: ConnectOption
     });
 
     // Mensagens recebidas (o evento `message` já exclui as enviadas por nós)
+    // Mensagens recebidas (o evento `message` já exclui as enviadas por nós)
     client.on(Events.MESSAGE_CREATE, async message => {
         if (!message.from || BLOCKED_JIDS.includes(message.from)) return;
+        if (message.type?.toLowerCase().includes('notification')) return;
         try {
             const normalized = await normalizeMessage(message, client);
             events.messages?.([normalized]);
         } catch (error) {
-            console.error('⚠️ Erro ao normalizar mensagem:', error.message);
+            const msg = (error as Error)?.message || String(error);
+            // Navegação/reload do WA Web destrói o contexto do Puppeteer; a mensagem é perdida mas a sessão segue.
+            if (/Execution context was destroyed|Target closed|Session closed|Protocol error/i.test(msg)) {
+                console.warn('⚠️ Mensagem ignorada (navegador do WhatsApp Web recarregou):', msg);
+                return;
+            }
+            console.error('⚠️ Erro ao normalizar mensagem:', msg);
         }
     });
 

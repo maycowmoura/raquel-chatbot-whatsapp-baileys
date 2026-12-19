@@ -9,8 +9,8 @@ function randomBetween(min: number, max: number): number {
 // Processa a fila acumulada de um remetente: pede a resposta à IA, marca as
 // mensagens como lidas e envia a resposta.
 export async function processMessages({ jid, connection, contact, messages, apiMessages }: MessageQueue): Promise<void> {
-    console.log(`[ai] Solicitando resposta; mensagens=${messages.length}`);
-    // return;
+    console.log(`[ai] Return para ignorar msgs; mensagens=${messages.length}`);
+    return;
 
     const body: ApiRequestBody = {
         sender: contact,

@@ -5,10 +5,18 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "command": "npm start",
+      "command": "npm run dev:bot",
       "name": "Run npm start",
       "request": "launch",
       "type": "node-terminal"
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "VPS - Debugar TS direto (tsx)",
+      "program": "${workspaceFolder}/src/index.ts",
+      "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/tsx",
+      "console": "integratedTerminal"
     },
   ]
 }

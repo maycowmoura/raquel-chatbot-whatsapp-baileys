@@ -11,7 +11,7 @@ import pino from 'pino';
 import path from 'path';
 import { PROJECT_ROOT } from './paths';
 import type { BaileysSocket, ProtobufSize } from './types/baileys';
-import type { ConnectOptions, Contact, MediaType, NormalizedMessage } from './types';
+import type { ConnectOptions, Contact, MediaType, MessageKey, NormalizedMessage } from './types';
 
 const BLOCKED_JIDS = ['status@broadcast', '0@c.us'];
 const SESSION_DIRECTORY = path.join(PROJECT_ROOT, 'baileys', 'auth_info');
@@ -100,7 +100,13 @@ async function normalizeMessage(rawMessage: WAMessage, upcomingType: string): Pr
 
     return {
         id: rawMessage.key.id ?? '',
-        raw: rawMessage,
+        key: {
+            id: rawMessage.key.id ?? '',
+            remoteJid: rawMessage.key.remoteJid,
+            fromMe: rawMessage.key.fromMe,
+            participant: rawMessage.key.participant,
+            remoteJidAlt: rawMessage.key.remoteJidAlt
+        },
         jid: rawMessage.key.remoteJid ?? '',
         sender: rawMessage.key.remoteJidAlt || rawMessage.key.participant || rawMessage.key.remoteJid || '',
         fromMe: !!rawMessage.key.fromMe,
@@ -123,10 +129,13 @@ interface BaileysContact {
 }
 
 function normalizeContacts(items: BaileysContact[] | undefined): Contact[] {
-    return (items || []).map(contact => ({
-        jid: contact.id ?? '',
-        name: contact.name || contact.notify || ''
-    }));
+    return (items || [])
+        .map(contact => ({
+            jid: contact.id ?? '',
+            // Só nome salvo na agenda do celular. "notify" é pushname (perfil) e não deve ser persistido.
+            name: contact.name || ''
+        }))
+        .filter(contact => contact.jid && contact.name);
 }
 
 // -----------------------------------------------------------------------------
@@ -263,7 +272,8 @@ export async function sendMessage(
     { quoting }: { quoting?: NormalizedMessage } = {}
 ): Promise<unknown> {
     const socket = connection as BaileysSocket;
-    const options = quoting ? { quoted: quoting.raw as WAMessage } : {};
+    const quoted = quoting ? ({ key: quoting.key as WAMessageKey } as WAMessage) : undefined;
+    const options = quoted ? { quoted } : {};
     return socket.sendMessage(jid, { text }, options);
 }
 
@@ -271,8 +281,8 @@ export async function sendMessage(
 export async function markAsRead(connection: unknown, messages: NormalizedMessage[]): Promise<void> {
     const socket = connection as BaileysSocket;
     const keys = messages
-        .map(message => (message.raw as WAMessage).key)
-        .filter((key): key is WAMessageKey => !!key);
+        .map(message => message.key)
+        .filter((key): key is MessageKey => !!key?.id) as WAMessageKey[];
     if (keys.length) await socket.readMessages(keys);
 }
 
