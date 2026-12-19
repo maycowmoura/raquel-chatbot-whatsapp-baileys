@@ -17,13 +17,13 @@ import type { Contact as WWebJsContact, Message } from 'whatsapp-web.js';
 import fs from 'fs';
 import path from 'path';
 import { shouldIgnoreContact } from './agenda';
-import { PROJECT_ROOT } from './paths';
+import { WWEBJS_DIRECTORY } from './paths';
 import type { LidMap, WWebJsConnection } from './types/whatsappjs';
 import type { ConnectOptions, Contact, MediaType, MessageKey, NormalizedMessage } from './types';
 
 const BACKLOG_MAX_MESSAGES_LOAD = 10;
 const BLOCKED_JIDS = ['status@broadcast', '0@c.us', '13135550002@c.us'];
-const SESSION_DIRECTORY = path.join(PROJECT_ROOT, 'whatsappjs');
+const SESSION_DIRECTORY = WWEBJS_DIRECTORY;
 const SESSION_READY_MARKER = path.join(SESSION_DIRECTORY, '.authenticated');
 
 // Motivos de desconexão que NÃO devem gerar reconexão automática

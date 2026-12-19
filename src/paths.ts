@@ -4,3 +4,5 @@
 import path from 'path';
 
 export const PROJECT_ROOT = path.resolve(__dirname, '..');
+export const BAILEYS_DIRECTORY = path.join(PROJECT_ROOT, 'baileys');
+export const WWEBJS_DIRECTORY = path.join(PROJECT_ROOT, 'whatsappjs');

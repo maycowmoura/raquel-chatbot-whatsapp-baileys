@@ -5,7 +5,7 @@
 import fs from 'fs';
 import path from 'path';
 import { IGNORED_CONTACTS_FLAGS, getUseBaileys } from './config';
-import { PROJECT_ROOT } from './paths';
+import { BAILEYS_DIRECTORY, WWEBJS_DIRECTORY } from './paths';
 import { getStorage } from './storage';
 import type { Contact, HistoryPayload, NormalizedMessage } from './types';
 
@@ -13,7 +13,8 @@ let currentAgendaFile: string | null = null;
 let contactAgenda: Record<string, string> = {};
 
 function getAgendaFile(): string {
-    return path.join(PROJECT_ROOT, getUseBaileys() ? 'agenda-baileys.json' : 'agenda-whatsappwebjs.json');
+    const baseDirectory = getUseBaileys() ? BAILEYS_DIRECTORY : WWEBJS_DIRECTORY;
+    return path.join(baseDirectory, 'agenda.json');
 }
 
 function ensureAgendaLoaded(): void {
@@ -37,6 +38,7 @@ function saveAgenda(): void {
     ensureAgendaLoaded();
     const agendaFile = currentAgendaFile ?? getAgendaFile();
     try {
+        fs.mkdirSync(path.dirname(agendaFile), { recursive: true });
         fs.writeFileSync(agendaFile, JSON.stringify(contactAgenda, null, 2), 'utf-8');
     } catch (error) {
         console.error('[agenda] Erro ao salvar agenda:', (error as Error).message);

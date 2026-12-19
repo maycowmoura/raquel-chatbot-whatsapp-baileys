@@ -9,12 +9,12 @@
 import type { proto, WAMessage, WAMessageKey } from 'baileys' with { 'resolution-mode': 'import' };
 import pino from 'pino';
 import path from 'path';
-import { PROJECT_ROOT } from './paths';
+import { BAILEYS_DIRECTORY } from './paths';
 import type { BaileysSocket, ProtobufSize } from './types/baileys';
 import type { ConnectOptions, Contact, MediaType, MessageKey, NormalizedMessage } from './types';
 
 const BLOCKED_JIDS = ['status@broadcast', '0@c.us'];
-const SESSION_DIRECTORY = path.join(PROJECT_ROOT, 'baileys', 'auth_info');
+const SESSION_DIRECTORY = path.join(BAILEYS_DIRECTORY, 'auth_info');;
 const baileys = import('baileys');
 
 // -----------------------------------------------------------------------------
