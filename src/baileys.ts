@@ -14,7 +14,7 @@ import type { BaileysSocket, ProtobufSize } from './types/baileys';
 import type { ConnectOptions, Contact, MediaType, MessageKey, NormalizedMessage } from './types';
 
 const BLOCKED_JIDS = ['status@broadcast', '0@c.us'];
-const SESSION_DIRECTORY = path.join(BAILEYS_DIRECTORY, 'auth_info');;
+const AUTH_DATABASE_FILE_PATH = path.join(BAILEYS_DIRECTORY, 'auth.db');
 const baileys = import('baileys');
 
 // -----------------------------------------------------------------------------
@@ -154,10 +154,13 @@ export async function connect({ requestPhoneNumber, events = {} }: ConnectOption
         Browsers,
         DisconnectReason,
         fetchLatestWaWebVersion,
-        useMultiFileAuthState
+        useSqliteAuthState
     } = await baileys;
-    console.log('🔄 Baileys: Carregando sessão local...');
-    const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIRECTORY);
+    console.log('🔄 Baileys: Carregando sessão SQLite...');
+    const { state, saveCreds } = await useSqliteAuthState({
+        dbPath: AUTH_DATABASE_FILE_PATH,
+        driver: 'node:sqlite'
+    });
 
     // Pareamento interrompido deixa `me` salvo sem `registered`, o que faz o
     // Baileys tentar login (e levar 401). Limpa pra refazer o vínculo.
@@ -213,7 +216,7 @@ export async function connect({ requestPhoneNumber, events = {} }: ConnectOption
         } else if (connection === 'close') {
             const statusCode = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)
                 ?.output?.statusCode;
-            const reason = lastDisconnect?.error?.message || 'Desconhecido';
+            const reason = JSON.stringify(lastDisconnect?.error) || 'Desconhecido';
             const ended = statusCode === DisconnectReason.loggedOut || statusCode === 403;
             events.disconnected?.({
                 reason: `Código: ${statusCode} | Motivo: ${reason}`,

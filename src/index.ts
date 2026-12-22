@@ -50,13 +50,15 @@ async function startBot(reconnections = MAX_RECONNECTIONS_PER_PERIOD): Promise<v
         }
     }
 
-    console.log(`🔄 Reconexões restantes: ${reconnections}. Último retry: ${new Date(lastRetry).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`);
 
     const connection = await api.connect({
         // O adapter só chama isso quando a sessão ainda não está pareada
         requestPhoneNumber: askForPhoneNumber,
         events: {
-            connecting: () => console.log('🔌 Conectando aos servidores do WhatsApp...'),
+            connecting: () => {
+                console.log('🔌 Conectando aos servidores do WhatsApp...');
+                console.log(`🔄 Reconexões restantes: ${reconnections}. Último retry: ${new Date(lastRetry).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`);
+            },
 
             connected: () => {
                 console.log('✅ Bot conectado e pronto!');

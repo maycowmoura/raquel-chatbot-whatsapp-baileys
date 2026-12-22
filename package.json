@@ -8,17 +8,17 @@
     "start": "tsx src/index.ts",
     "dev": "tsx src/index.ts",
     "dev:baileys": "tsx src/index.ts --baileys",
-    "preview": "tsc && node dist/index.js",
-    "typecheck": "tsc --noEmit",
     "dev:gateway": "tsx src/gateway.ts",
     "dev:gateway:baileys": "tsx src/gateway.ts --baileys",
     "dev:bot": "tsx watch src/index.ts --gateway",
-    "dev:bot:baileys": "tsx watch src/index.ts --gateway --baileys"
+    "dev:bot:baileys": "tsx watch src/index.ts --gateway --baileys",
+    "preview": "tsc && node dist/index.js",
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [],
   "type": "commonjs",
   "dependencies": {
-    "baileys": "^7.0.0-rc14",
+    "baileys": "^7.3.0",
     "pino": "^10.4.0",
     "qrcode-terminal": "^0.12.0",
     "whatsapp-web.js": "^1.34.8"
